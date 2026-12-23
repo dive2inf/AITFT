@@ -310,6 +310,128 @@
     .st-proto { background: var(--purple-bg); color: var(--purple); }
     .st-pin { background: var(--red-bg); color: var(--red); }
 
+    .gantt-card {
+      background: var(--card);
+      border-radius: var(--radius-card);
+      padding: 18px;
+      margin-bottom: 14px;
+    }
+    .gantt-head {
+      display: grid;
+      grid-template-columns: minmax(160px, 1.2fr) minmax(220px, 2fr);
+      gap: 12px;
+      align-items: end;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--fill);
+      margin-bottom: 6px;
+    }
+    .gantt-head-title {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .gantt-cols {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 4px;
+      text-align: center;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--quiet);
+    }
+    .gantt-row {
+      display: grid;
+      grid-template-columns: minmax(160px, 1.2fr) minmax(220px, 2fr);
+      gap: 12px;
+      align-items: center;
+      padding: 9px 0;
+      border-bottom: 1px solid var(--fill);
+    }
+    .gantt-row:last-child {
+      border-bottom: 0;
+      padding-bottom: 2px;
+    }
+    .gantt-info {
+      min-width: 0;
+    }
+    .gantt-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .gantt-sub {
+      font-size: 11px;
+      color: var(--quiet);
+      margin-top: 2px;
+    }
+    .gantt-track {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 4px;
+      align-items: center;
+    }
+    .gantt-seg {
+      height: 18px;
+      border-radius: 6px;
+      background: var(--fill);
+      border: 0;
+      padding: 0;
+      position: relative;
+      transition: opacity 120ms ease, transform 120ms ease;
+    }
+    .gantt-seg.editable {
+      cursor: pointer;
+    }
+    .gantt-seg.editable:hover {
+      opacity: 0.82;
+    }
+    .gantt-seg.filled.s0 { background: var(--purple); opacity: 0.85; }
+    .gantt-seg.filled.s1 { background: var(--amber); opacity: 0.88; }
+    .gantt-seg.filled.s2 { background: var(--blue); opacity: 0.88; }
+    .gantt-seg.filled.s3 { background: var(--green); opacity: 0.9; }
+    .gantt-seg.current::after {
+      content: "";
+      position: absolute;
+      right: 4px;
+      top: 50%;
+      width: 6px;
+      height: 6px;
+      border-radius: 999px;
+      background: #FFFFFF;
+      transform: translateY(-50%);
+    }
+    @media (max-width: 640px) {
+      .gantt-head, .gantt-row {
+        grid-template-columns: 1fr;
+        gap: 6px;
+      }
+      .gantt-head {
+        display: none;
+      }
+    }
+
+    .gantt-mini {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin: 2px 0;
+    }
+    .gantt-mini-labels {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 4px;
+      font-size: 11px;
+      color: var(--faint);
+      text-align: center;
+    }
+    .gantt-mini-labels span.active {
+      color: var(--text);
+      font-weight: 700;
+    }
+
     .card-foot {
       display: flex;
       justify-content: space-between;
@@ -655,7 +777,7 @@
     const EMBEDDED_GAS_URL = "https://script.google.com/macros/s/AKfycbx7Y-ywMSjMx_N_ttH7X-Vpp3rMndUIys4W2YTnr4UBbtI5X1pSyTayzcQ3BjzFqDE/exec";
     const LS_KEY = "ai_tft_hub_local_v1";
     const LS_GAS_KEY = "ai_tft_gas_url_v1";
-    const STATUS_ORDER = ["개발중", "테스트·배포", "실사용", "프로토타입"];
+    const STATUS_ORDER = ["프로토타입", "개발중", "테스트·배포", "실사용"];
     const RESOURCE_TAGS = ["전체", "LLM·구독", "개발·디자인", "보안·하네스", "도구", "교육·자료"];
     const PROJECT_FILTERS = ["전체", "실사용", "테스트·배포", "개발중", "프로토타입"];
 
@@ -785,6 +907,19 @@
       const m = String(d.getMonth() + 1).padStart(2, "0");
       const day = String(d.getDate()).padStart(2, "0");
       return `${d.getFullYear()}-${m}-${day}`;
+    }
+
+    function formatDate(val) {
+      if (!val) return "";
+      const s = String(val).trim();
+      if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+      const d = new Date(s);
+      if (!isNaN(d.getTime())) {
+        const m = String(d.getMonth() + 1).padStart(2, "0");
+        const day = String(d.getDate()).padStart(2, "0");
+        return `${d.getFullYear()}-${m}-${day}`;
+      }
+      return s;
     }
 
     function statusClass(st) {
@@ -930,6 +1065,53 @@
       container.appendChild(grid);
     }
 
+    async function updateProjectStatus(p, nextStatus) {
+      if (!canEdit() || p.status === nextStatus) return;
+      if (EMBEDDED_FALLBACK && gasUrl) {
+        const res = await gasPost({ action: "update", type: "projects", id: p.id, payload: { status: nextStatus, updated: todayStr() } });
+        if (res && res.ok) applyData(res);
+        else { showToast((res && res.error) || "변경 실패"); return; }
+      } else {
+        const ok = await apiRequest("PUT", `api/projects/${encodeURIComponent(p.id)}`, {
+          status: nextStatus,
+          updated: todayStr()
+        });
+        if (!ok) {
+          p.status = nextStatus;
+          p.updated = todayStr();
+          saveLocal();
+          render();
+        }
+      }
+      showToast(`상태를 '${nextStatus}'(으)로 변경했습니다`);
+    }
+
+    function buildGanttTrack(p, compact) {
+      const idx = Math.max(0, STATUS_ORDER.indexOf(p.status));
+      const wrap = el("div", compact ? "gantt-mini" : "");
+      const track = el("div", "gantt-track");
+      STATUS_ORDER.forEach((st, i) => {
+        const seg = document.createElement(canEdit() ? "button" : "div");
+        if (canEdit()) {
+          seg.type = "button";
+          seg.title = `${st}(으)로 변경`;
+          seg.addEventListener("click", () => updateProjectStatus(p, st));
+        }
+        const filled = i <= idx;
+        seg.className = "gantt-seg" + (filled ? ` filled s${idx}` : "") + (i === idx ? " current" : "") + (canEdit() ? " editable" : "");
+        track.appendChild(seg);
+      });
+      wrap.appendChild(track);
+      if (compact) {
+        const labels = el("div", "gantt-mini-labels");
+        STATUS_ORDER.forEach((st, i) => {
+          labels.appendChild(el("span", i === idx ? "active" : "", st));
+        });
+        wrap.appendChild(labels);
+      }
+      return wrap;
+    }
+
     function renderProjects(container) {
       const list = state.projects.filter((p) => {
         if (projectFilter !== "전체" && p.status !== projectFilter) return false;
@@ -939,44 +1121,40 @@
         container.appendChild(el("div", "empty", "조건에 맞는 개발현황이 없습니다."));
         return;
       }
+
+      const ganttCard = el("section", "gantt-card");
+      const gHead = el("div", "gantt-head");
+      gHead.appendChild(el("div", "gantt-head-title", `전체 개발 단계 간트 차트 (${list.length}건)`));
+      const gCols = el("div", "gantt-cols");
+      STATUS_ORDER.forEach((st) => gCols.appendChild(el("span", "", st)));
+      gHead.appendChild(gCols);
+      ganttCard.appendChild(gHead);
+
+      list.forEach((p) => {
+        const row = el("div", "gantt-row");
+        const info = el("div", "gantt-info");
+        info.appendChild(el("div", "gantt-title", p.title));
+        const subParts = [p.owner || "미정", p.status, formatDate(p.updated)].filter(Boolean);
+        info.appendChild(el("div", "gantt-sub", subParts.join(" · ")));
+        row.appendChild(info);
+        row.appendChild(buildGanttTrack(p, false));
+        ganttCard.appendChild(row);
+      });
+      container.appendChild(ganttCard);
+
       const grid = el("div", "grid two-col");
       list.forEach((p) => {
         const card = el("article", "card");
         const head = el("div", "card-head");
         head.appendChild(el("h3", "card-title", p.title));
-
-        const stBtn = el("button", `tag tag-btn ${statusClass(p.status)}`, p.status);
-        stBtn.type = "button";
-        stBtn.title = canEdit() ? "눌러서 상태 변경" : p.status;
-        stBtn.addEventListener("click", async () => {
-          if (!canEdit()) return;
-          const idx = STATUS_ORDER.indexOf(p.status);
-          const nextStatus = STATUS_ORDER[(idx + 1) % STATUS_ORDER.length];
-          if (EMBEDDED_FALLBACK && gasUrl) {
-            const res = await gasPost({ action: "update", type: "projects", id: p.id, payload: { status: nextStatus, updated: todayStr() } });
-            if (res && res.ok) applyData(res);
-            else { showToast((res && res.error) || "변경 실패"); return; }
-          } else {
-            const ok = await apiRequest("PUT", `api/projects/${encodeURIComponent(p.id)}`, {
-              status: nextStatus,
-              updated: todayStr()
-            });
-            if (!ok) {
-              p.status = nextStatus;
-              p.updated = todayStr();
-              saveLocal();
-              render();
-            }
-          }
-          showToast(`상태를 '${nextStatus}'(으)로 변경했습니다`);
-        });
-        head.appendChild(stBtn);
         card.appendChild(head);
+
+        card.appendChild(buildGanttTrack(p, true));
 
         const meta = el("div", "card-meta");
         meta.appendChild(el("span", "", `담당: ${p.owner || "미정"}`));
         if (p.collaborators) meta.appendChild(el("span", "", `협업: ${p.collaborators}`));
-        if (p.updated) meta.appendChild(el("span", "", `갱신: ${p.updated}`));
+        if (p.updated) meta.appendChild(el("span", "", `갱신: ${formatDate(p.updated)}`));
         card.appendChild(meta);
 
         if (p.summary) card.appendChild(el("p", "card-body", p.summary));
