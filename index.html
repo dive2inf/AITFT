@@ -762,16 +762,64 @@
   <div id="authBackdrop" class="sheet-backdrop" role="dialog" aria-modal="true">
     <div class="sheet">
       <div class="sheet-head">
-        <h2 class="sheet-title">권한 로그인</h2>
+        <h2 id="authSheetTitle" class="sheet-title">권한 로그인</h2>
         <button id="btnCloseAuth" class="btn" type="button">닫기</button>
       </div>
-      <div class="field-group">
-        <label class="field-label" for="fAuthPin">접속 코드 (PIN)</label>
-        <input id="fAuthPin" class="input" type="password" placeholder="권한자 또는 최고 관리자 PIN 입력">
+
+      <div id="authModeTabs" class="chip-row" style="margin-bottom:4px;">
+        <button id="tabAuthLogin" class="chip active" type="button">로그인</button>
+        <button id="tabAuthReq" class="chip" type="button">위원 비밀번호 신청</button>
       </div>
-      <div class="card-foot">
-        <button id="btnLogoutAuth" class="btn" type="button" style="display:none;">로그아웃(열람 모드)</button>
-        <button id="btnSubmitAuth" class="btn btn-primary" type="button">확인</button>
+
+      <div id="authLoginPanel">
+        <div class="field-group">
+          <label class="field-label" for="fAuthMember">위원 선택 (선택 사항)</label>
+          <select id="fAuthMember" class="select"></select>
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="fAuthPin">비밀번호 (PIN)</label>
+          <input id="fAuthPin" class="input" type="password" placeholder="비밀번호 입력">
+        </div>
+        <div class="card-foot" style="margin-top:8px;">
+          <button id="btnSubmitAuth" class="btn btn-primary" type="button">로그인</button>
+        </div>
+      </div>
+
+      <div id="authReqPanel" style="display:none;">
+        <div class="field-group">
+          <label class="field-label" for="fReqMember">위원 선택</label>
+          <select id="fReqMember" class="select"></select>
+        </div>
+        <div id="reqNewWrap" style="display:none;">
+          <div class="field-group">
+            <label class="field-label" for="fReqName">성함</label>
+            <input id="fReqName" class="input" type="text" placeholder="예: 홍길동">
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="fReqDept">소속 / 부서 (선택)</label>
+            <input id="fReqDept" class="input" type="text" placeholder="예: 내과">
+          </div>
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="fReqPin">희망 비밀번호 (4자 이상)</label>
+          <input id="fReqPin" class="input" type="password" placeholder="사용할 비밀번호 입력">
+        </div>
+        <div class="note-box">신청하신 비밀번호는 암호화(SHA-256)되어 저장되며, 최고 관리자 승인 후 사용할 수 있습니다.</div>
+        <div class="card-foot" style="margin-top:8px;">
+          <button id="btnSubmitReq" class="btn btn-primary" type="button">신청하기</button>
+        </div>
+      </div>
+
+      <div id="authLoggedPanel" style="display:none;">
+        <div id="authCurrentInfo" class="note-box" style="margin-bottom:8px;"></div>
+        <div class="field-group">
+          <label class="field-label" for="fNewMyPin">내 비밀번호 변경 (4자 이상)</label>
+          <input id="fNewMyPin" class="input" type="password" placeholder="새 비밀번호 입력">
+        </div>
+        <div class="card-foot" style="margin-top:8px;">
+          <button id="btnLogoutAuth" class="btn" type="button">로그아웃(열람 모드)</button>
+          <button id="btnChangeMyPin" class="btn btn-primary" type="button">비밀번호 변경</button>
+        </div>
       </div>
     </div>
   </div>
@@ -1256,12 +1304,66 @@
 
       const memCard = el("article", "card");
       memCard.appendChild(el("h3", "card-title", `AI TFT 위원 (${state.members.length}명)`));
+
+      const pendingList = state.members.filter((m) => m.request_status === "pending");
+      if (EMBEDDED_FALLBACK && isAdmin() && gasUrl && pendingList.length) {
+        const reqBox = el("div", "note-box");
+        reqBox.style.marginBottom = "8px";
+        reqBox.appendChild(el("div", "member-name", `승인 대기 중인 비밀번호 신청 (${pendingList.length}건)`));
+        pendingList.forEach((m) => {
+          const pRow = el("div", "member-row");
+          const pLeft = el("div");
+          pLeft.appendChild(el("div", "member-name", `${m.name}${m.dept ? ` (${m.dept})` : ""}`));
+          pLeft.appendChild(el("div", "member-sub", "비밀번호 설정 승인 대기 중"));
+          pRow.appendChild(pLeft);
+
+          const pAct = el("div", "actions-row");
+          const pSel = el("select", "select");
+          pSel.style.width = "auto";
+          [["editor", "편집권한"], ["viewer", "열람만"], ["admin", "최고관리자"]].forEach(([v, lbl]) => {
+            const o = el("option", "", lbl);
+            o.value = v;
+            if (v === "editor") o.selected = true;
+            pSel.appendChild(o);
+          });
+          const btnOk = el("button", "btn btn-primary", "승인");
+          btnOk.type = "button";
+          btnOk.addEventListener("click", async () => {
+            const res = await gasPost({ action: "approve_request", id: m.id, permission: pSel.value });
+            if (res && res.ok) {
+              applyData(res);
+              showToast(`${m.name}님 신청을 승인했습니다`);
+            } else {
+              showToast((res && res.error) || "승인 실패");
+            }
+          });
+          const btnNo = el("button", "btn btn-danger", "반려");
+          btnNo.type = "button";
+          btnNo.addEventListener("click", async () => {
+            const res = await gasPost({ action: "reject_request", id: m.id });
+            if (res && res.ok) {
+              applyData(res);
+              showToast(`${m.name}님 신청을 반려했습니다`);
+            } else {
+              showToast((res && res.error) || "반려 실패");
+            }
+          });
+          pAct.appendChild(pSel);
+          pAct.appendChild(btnOk);
+          pAct.appendChild(btnNo);
+          pRow.appendChild(pAct);
+          reqBox.appendChild(pRow);
+        });
+        memCard.appendChild(reqBox);
+      }
+
       state.members.forEach((m) => {
         const row = el("div", "member-row");
         const left = el("div");
         const permLabel = m.permission === "admin" ? " · 최고관리자" : m.permission === "editor" ? " · 편집권한" : "";
         left.appendChild(el("div", "member-name", `${m.name} (${m.role}${permLabel})`));
-        const sub = [m.dept, m.note].filter(Boolean).join(" · ");
+        const pinInfo = m.request_status === "pending" ? "승인 대기중" : m.has_pin ? "비밀번호 설정됨" : "비밀번호 미설정";
+        const sub = [m.dept, m.note, EMBEDDED_FALLBACK ? pinInfo : ""].filter(Boolean).join(" · ");
         if (sub) left.appendChild(el("div", "member-sub", sub));
         row.appendChild(left);
         if (EMBEDDED_FALLBACK && isAdmin() && gasUrl) {
@@ -1286,6 +1388,13 @@
         }
         memCard.appendChild(row);
       });
+      if (EMBEDDED_FALLBACK && !canEdit() && gasUrl) {
+        const reqBtn = el("button", "btn", "내 비밀번호 신청 / 변경 요청");
+        reqBtn.type = "button";
+        reqBtn.style.marginTop = "10px";
+        reqBtn.addEventListener("click", () => openAuthModal("req"));
+        memCard.appendChild(reqBtn);
+      }
       grid.appendChild(memCard);
       container.appendChild(grid);
     }
@@ -1561,10 +1670,66 @@
       showToast("외부 배포용 HTML을 저장했습니다");
     }
 
-    document.getElementById("btnAuthTop").addEventListener("click", () => {
+    function populateAuthSelects() {
+      const loginSel = document.getElementById("fAuthMember");
+      const reqSel = document.getElementById("fReqMember");
+      loginSel.textContent = "";
+      reqSel.textContent = "";
+
+      const allOpt = el("option", "", "전체 (비밀번호로 자동 판별)");
+      allOpt.value = "";
+      loginSel.appendChild(allOpt);
+
+      state.members.forEach((m) => {
+        const o1 = el("option", "", `${m.name}${m.dept ? ` (${m.dept})` : ""}`);
+        o1.value = m.id;
+        loginSel.appendChild(o1);
+
+        const o2 = el("option", "", `${m.name}${m.dept ? ` (${m.dept})` : ""}`);
+        o2.value = m.id;
+        reqSel.appendChild(o2);
+      });
+
+      const newOpt = el("option", "", "+ 새 위원으로 직접 신청");
+      newOpt.value = "__new__";
+      reqSel.appendChild(newOpt);
+      document.getElementById("reqNewWrap").style.display = reqSel.value === "__new__" ? "block" : "none";
+    }
+
+    function switchAuthTab(mode) {
+      document.getElementById("tabAuthLogin").classList.toggle("active", mode === "login");
+      document.getElementById("tabAuthReq").classList.toggle("active", mode === "req");
+      document.getElementById("authLoginPanel").style.display = mode === "login" ? "block" : "none";
+      document.getElementById("authReqPanel").style.display = mode === "req" ? "block" : "none";
+    }
+
+    function openAuthModal(defaultMode) {
+      populateAuthSelects();
       document.getElementById("fAuthPin").value = "";
-      document.getElementById("btnLogoutAuth").style.display = canEdit() ? "inline-flex" : "none";
+      document.getElementById("fReqPin").value = "";
+      document.getElementById("fNewMyPin").value = "";
+      if (canEdit()) {
+        document.getElementById("authSheetTitle").textContent = "내 계정 · 권한 관리";
+        document.getElementById("authModeTabs").style.display = "none";
+        document.getElementById("authLoginPanel").style.display = "none";
+        document.getElementById("authReqPanel").style.display = "none";
+        document.getElementById("authLoggedPanel").style.display = "block";
+        const roleTxt = isAdmin() ? "최고 관리자" : "편집 권한";
+        document.getElementById("authCurrentInfo").textContent = `현재 로그인: ${authState.name || "위원"} (${roleTxt})`;
+      } else {
+        document.getElementById("authSheetTitle").textContent = "권한 로그인 · 신청";
+        document.getElementById("authModeTabs").style.display = "flex";
+        document.getElementById("authLoggedPanel").style.display = "none";
+        switchAuthTab(defaultMode === "req" ? "req" : "login");
+      }
       document.getElementById("authBackdrop").classList.add("open");
+    }
+
+    document.getElementById("btnAuthTop").addEventListener("click", () => openAuthModal("login"));
+    document.getElementById("tabAuthLogin").addEventListener("click", () => switchAuthTab("login"));
+    document.getElementById("tabAuthReq").addEventListener("click", () => switchAuthTab("req"));
+    document.getElementById("fReqMember").addEventListener("change", (e) => {
+      document.getElementById("reqNewWrap").style.display = e.target.value === "__new__" ? "block" : "none";
     });
     document.getElementById("btnCloseAuth").addEventListener("click", () => {
       document.getElementById("authBackdrop").classList.remove("open");
@@ -1577,12 +1742,13 @@
     });
     document.getElementById("btnSubmitAuth").addEventListener("click", async () => {
       const pin = document.getElementById("fAuthPin").value.trim();
+      const memberId = document.getElementById("fAuthMember").value;
       if (!pin) return;
       if (gasUrl) {
         const res = await fetch(gasUrl, {
           method: "POST",
           headers: { "Content-Type": "text/plain;charset=utf-8" },
-          body: JSON.stringify({ action: "login", pin })
+          body: JSON.stringify({ action: "login", pin, member_id: memberId })
         }).then((r) => r.json()).catch(() => null);
         if (res && res.ok && res.user) {
           authState = { permission: res.user.permission, name: res.user.name, pin };
@@ -1594,6 +1760,51 @@
         showToast((res && res.error) || "인증에 실패했습니다");
       } else {
         showToast("구글 시트 웹 앱 URL이 아직 연결되지 않았습니다");
+      }
+    });
+    document.getElementById("btnSubmitReq").addEventListener("click", async () => {
+      const memberId = document.getElementById("fReqMember").value;
+      const name = document.getElementById("fReqName").value.trim();
+      const dept = document.getElementById("fReqDept").value.trim();
+      const desiredPin = document.getElementById("fReqPin").value.trim();
+      if (desiredPin.length < 4) {
+        showToast("비밀번호는 4자 이상 입력해 주세요");
+        return;
+      }
+      if (memberId === "__new__" && !name) {
+        showToast("성함을 입력해 주세요");
+        return;
+      }
+      if (!gasUrl) {
+        showToast("구글 시트 웹 앱 URL이 연결되지 않았습니다");
+        return;
+      }
+      const res = await fetch(gasUrl, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({ action: "register_request", member_id: memberId, name, dept, desired_pin: desiredPin })
+      }).then((r) => r.json()).catch(() => null);
+      if (res && res.ok) {
+        applyData(res);
+        document.getElementById("authBackdrop").classList.remove("open");
+        showToast(res.message || "신청이 접수되었습니다");
+      } else {
+        showToast((res && res.error) || "신청 처리에 실패했습니다");
+      }
+    });
+    document.getElementById("btnChangeMyPin").addEventListener("click", async () => {
+      const newPin = document.getElementById("fNewMyPin").value.trim();
+      if (newPin.length < 4) {
+        showToast("새 비밀번호는 4자 이상 입력해 주세요");
+        return;
+      }
+      const res = await gasPost({ action: "change_my_pin", new_pin: newPin });
+      if (res && res.ok) {
+        authState.pin = newPin;
+        document.getElementById("authBackdrop").classList.remove("open");
+        showToast("비밀번호가 안전하게 변경되었습니다");
+      } else {
+        showToast((res && res.error) || "비밀번호 변경에 실패했습니다");
       }
     });
 
