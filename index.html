@@ -731,6 +731,174 @@
     #boardArea > .card + .card { margin-top: 12px; }
     #googleSignIn { min-height: 40px; }
     button:disabled { opacity: .6; cursor: wait; }
+    #removeAttachment { align-self: flex-start; }
+    .time-updated { color: var(--blue); font-weight: 600; }
+    .board-list {
+      background: var(--card);
+      border-radius: var(--radius-card);
+      overflow: hidden;
+    }
+    .board-list-head {
+      display: none;
+    }
+    .board-row {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--fill);
+      transition: background 120ms ease;
+    }
+    .board-row:last-child { border-bottom: 0; }
+    .board-row:hover { background: var(--fill); }
+    .board-main {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      min-width: 0;
+    }
+    .board-title-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      min-width: 0;
+    }
+    .board-title {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 700;
+      line-height: 1.35;
+      color: var(--text);
+    }
+    .board-title.clickable { cursor: pointer; }
+    .board-title.clickable:hover {
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+    .board-preview {
+      font-size: 13px;
+      color: var(--quiet);
+      line-height: 1.4;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      cursor: pointer;
+    }
+    .board-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+    .tag.tag-sm {
+      font-size: 11px;
+      padding: 2px 8px;
+    }
+    .board-meta-line {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px 12px;
+      font-size: 12px;
+      color: var(--quiet);
+    }
+    .board-author {
+      font-size: 12px;
+      color: var(--quiet);
+      white-space: nowrap;
+    }
+    .board-dates {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px 10px;
+      font-size: 12px;
+      color: var(--quiet);
+    }
+    .board-ops {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .board-ops .link-pill,
+    .board-ops .btn {
+      min-height: 30px;
+      padding: 0 10px;
+      font-size: 12px;
+    }
+    @media (min-width: 720px) {
+      .board-list-head {
+        display: grid;
+        grid-template-columns: minmax(0, 2.5fr) minmax(72px, 0.65fr) minmax(138px, 0.95fr) auto;
+        gap: 12px;
+        align-items: center;
+        padding: 11px 18px;
+        font-size: 12px;
+        font-weight: 700;
+        color: var(--quiet);
+        border-bottom: 1px solid var(--fill);
+      }
+      .board-row {
+        display: grid;
+        grid-template-columns: minmax(0, 2.5fr) minmax(72px, 0.65fr) minmax(138px, 0.95fr) auto;
+        gap: 12px;
+        align-items: center;
+        padding: 13px 18px;
+      }
+      .board-dates {
+        flex-direction: column;
+        gap: 2px;
+        white-space: nowrap;
+      }
+      .board-ops {
+        justify-content: flex-end;
+        flex-wrap: nowrap;
+      }
+      .board-ops .actions-row { margin-left: 4px; }
+    }
+    .tag-picker {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .tag-picker-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .tag-chip {
+      appearance: none;
+      border: 0;
+      background: var(--fill);
+      color: var(--quiet);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      min-height: 34px;
+      padding: 0 12px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: transform 120ms ease-out, background 150ms ease-out, color 150ms ease-out;
+    }
+    .tag-chip.active {
+      background: var(--key);
+      color: var(--on-key);
+    }
+    .tag-chip:active { transform: scale(0.97); }
+    .tag-add-row {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+    .tag-add-row .input {
+      padding: 9px 12px;
+      font-size: 13px;
+    }
+    .tag-add-row .btn {
+      flex-shrink: 0;
+      min-height: 38px;
+    }
   </style>
 </head>
 <body>
@@ -870,7 +1038,7 @@
     const EMBEDDED_GAS_URL = "https://script.google.com/macros/s/AKfycbx7Y-ywMSjMx_N_ttH7X-Vpp3rMndUIys4W2YTnr4UBbtI5X1pSyTayzcQ3BjzFqDE/exec";
     const STATUS_ORDER = ["프로토타입", "개발중", "테스트·배포", "실사용"];
     const PROPOSAL_FILTERS = ["전체", "제안", "검토중", "채택", "보류"];
-    const RESOURCE_TAGS = ["전체", "LLM·구독", "개발·디자인", "보안·하네스", "도구", "교육·자료"];
+    const DEFAULT_RESOURCE_TAGS = ["LLM·구독", "개발·디자인", "보안·하네스", "도구", "교육·자료"];
     const PROJECT_FILTERS = ["전체", "실사용", "테스트·배포", "개발중", "프로토타입"];
 
     const $ = id => document.getElementById(id);
@@ -884,6 +1052,7 @@
     let activeTab = "notices", searchQuery = "";
     let projectFilter = "전체", resourceFilter = "전체", proposalFilter = "전체";
     let editing = null, confirmDeleteKey = null;
+    let selectedResourceTags = [], sessionResourceTags = [];
 
     function isMember() {
       return !!session && Date.now() < expiresAt && Object.hasOwn(ROLES, authState.permission);
@@ -1086,6 +1255,76 @@
       return s;
     }
 
+    function formatDateTime(val) {
+      if (!val) return "";
+      const s = String(val).trim();
+      if (/^\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?$/.test(s)) return s;
+      const d = new Date(s);
+      if (!isNaN(d.getTime())) {
+        const m = String(d.getMonth() + 1).padStart(2, "0");
+        const day = String(d.getDate()).padStart(2, "0");
+        const hh = String(d.getHours()).padStart(2, "0");
+        const mm = String(d.getMinutes()).padStart(2, "0");
+        const hasTime = s.includes(":") || hh !== "00" || mm !== "00";
+        return hasTime ? `${d.getFullYear()}-${m}-${day} ${hh}:${mm}` : `${d.getFullYear()}-${m}-${day}`;
+      }
+      return s;
+    }
+
+    function itemTimestamps(type, item) {
+      if (type === "projects") {
+        const created = formatDateTime(item?.created_at || "");
+        const updated = formatDateTime(item?.updated_at || "");
+        const legacyUpdated = !created && !updated ? formatDateTime(item?.updated || "") : "";
+        return { created, updated, legacyUpdated };
+      }
+      const created = formatDateTime(item?.created_at || item?.date || "");
+      const updated = formatDateTime(item?.updated_at || "");
+      return { created, updated, legacyUpdated: "" };
+    }
+
+    function appendTimestampMeta(meta, type, item) {
+      const { created, updated, legacyUpdated } = itemTimestamps(type, item);
+      if (created) meta.appendChild(el("span", "time-created", `등록 ${created}`));
+      if (updated) meta.appendChild(el("span", "time-updated", `수정 ${updated}`));
+      else if (legacyUpdated) meta.appendChild(el("span", "time-legacy", `갱신 ${legacyUpdated}`));
+    }
+
+    function parseTags(raw) {
+      const out = [];
+      String(raw || "").split(",").forEach((part) => {
+        const t = part.trim();
+        if (t && !out.includes(t)) out.push(t);
+      });
+      return out;
+    }
+
+    function validatePendingTags(raw, currentSelected) {
+      const parsed = parseTags(raw);
+      for (const t of parsed) {
+        if (t === "전체") return { error: "'전체'는 태그 이름으로 사용할 수 없습니다." };
+        if (t.length > 40) return { error: "태그는 40자 이하로 입력해 주세요." };
+      }
+      const toAdd = parsed.filter((t) => !currentSelected.includes(t));
+      if (currentSelected.length + toAdd.length > 20) {
+        return { error: "태그는 최대 20개까지 선택할 수 있습니다." };
+      }
+      return { ok: true, parsed, toAdd };
+    }
+
+    function getAllResourceTags() {
+      const out = [...DEFAULT_RESOURCE_TAGS];
+      for (const r of state.resources) {
+        for (const t of parseTags(r.tag)) {
+          if (t !== "전체" && !out.includes(t)) out.push(t);
+        }
+      }
+      for (const t of sessionResourceTags) {
+        if (t !== "전체" && !out.includes(t)) out.push(t);
+      }
+      return out;
+    }
+
     function statusClass(st) {
       if (st === "실사용") return "st-live";
       if (st === "테스트·배포") return "st-test";
@@ -1227,7 +1466,8 @@
         list = PROJECT_FILTERS;
         current = projectFilter;
       } else if (activeTab === "resources") {
-        list = RESOURCE_TAGS;
+        list = ["전체", ...getAllResourceTags()];
+        if (resourceFilter !== "전체" && !list.includes(resourceFilter)) resourceFilter = "전체";
         current = resourceFilter;
       } else if (activeTab === "proposals") {
         list = PROPOSAL_FILTERS;
@@ -1273,7 +1513,7 @@
 
         const meta = el("div", "card-meta");
         meta.appendChild(el("span", "", n.author || "위원"));
-        meta.appendChild(el("span", "", n.date || ""));
+        appendTimestampMeta(meta, "notices", n);
         card.appendChild(meta);
 
         if (n.body) card.appendChild(el("p", "card-body", n.body));
@@ -1396,17 +1636,23 @@
 
       if (type === "projects") {
         bodyEl.appendChild(buildGanttTrack(latest, true));
+      } else if (type === "resources") {
+        const tags = parseTags(latest.tag);
+        if (tags.length) {
+          const tagWrap = el("div", "board-tags");
+          tags.forEach((t) => tagWrap.appendChild(el("span", "tag tag-sm", t)));
+          bodyEl.appendChild(tagWrap);
+        }
       }
 
       const meta = el("div", "card-meta");
       if (type === "projects") {
         meta.appendChild(el("span", "", `담당: ${latest.owner || "미정"}`));
         if (latest.collaborators) meta.appendChild(el("span", "", `협업: ${latest.collaborators}`));
-        if (latest.updated) meta.appendChild(el("span", "", `갱신: ${formatDate(latest.updated)}`));
       } else {
         meta.appendChild(el("span", "", latest.author || "위원"));
-        if (latest.date) meta.appendChild(el("span", "", formatDate(latest.date)));
       }
+      appendTimestampMeta(meta, type, latest);
       bodyEl.appendChild(meta);
 
       const fullText = latest.body || latest.summary || "";
@@ -1422,6 +1668,8 @@
       const links = el("div", "links-row");
       if (type === "projects") {
         appendProjectLinkPills(links, latest);
+      } else if (type === "resources") {
+        appendFileLinks(links, latest, "링크 열기");
       } else {
         appendFileLinks(links, latest);
       }
@@ -1468,7 +1716,14 @@
         const gTitle = el("div", "gantt-title clickable", p.title);
         gTitle.addEventListener("click", () => openDetailModal("projects", p));
         info.appendChild(gTitle);
-        const subParts = [p.owner || "미정", p.status, formatDate(p.updated)].filter(Boolean);
+        const ts = itemTimestamps("projects", p);
+        const subParts = [
+          p.owner || "미정",
+          p.status,
+          ts.created ? `등록 ${ts.created}` : "",
+          ts.updated ? `수정 ${ts.updated}` : "",
+          ts.legacyUpdated ? `갱신 ${ts.legacyUpdated}` : ""
+        ].filter(Boolean);
         info.appendChild(el("div", "gantt-sub", subParts.join(" · ")));
         row.appendChild(info);
         row.appendChild(buildGanttTrack(p, false));
@@ -1491,7 +1746,7 @@
         const meta = el("div", "card-meta");
         meta.appendChild(el("span", "", `담당: ${p.owner || "미정"}`));
         if (p.collaborators) meta.appendChild(el("span", "", `협업: ${p.collaborators}`));
-        if (p.updated) meta.appendChild(el("span", "", `갱신: ${formatDate(p.updated)}`));
+        appendTimestampMeta(meta, "projects", p);
         card.appendChild(meta);
 
         if (p.summary) card.appendChild(el("p", "card-body", p.summary));
@@ -1511,38 +1766,65 @@
 
     function renderResources(container) {
       const list = state.resources.filter((r) => {
-        if (resourceFilter !== "전체" && r.tag !== resourceFilter) return false;
+        if (resourceFilter !== "전체" && !parseTags(r.tag).includes(resourceFilter)) return false;
         return matchesSearch([r.title, r.author, r.tag, r.summary, r.note]);
       });
       if (!list.length) {
         container.appendChild(el("div", "empty", "조건에 맞는 공유 정보가 없습니다."));
         return;
       }
-      const grid = el("div", "grid two-col");
+      const board = el("section", "board-list");
+      const head = el("div", "board-list-head");
+      head.append(
+        el("span", "", "게시글"),
+        el("span", "", "작성자"),
+        el("span", "", "등록 · 수정"),
+        el("span", "", "링크 · 관리")
+      );
+      board.appendChild(head);
+
       list.forEach((r) => {
-        const card = el("article", "card");
-        const head = el("div", "card-head");
-        head.appendChild(el("h3", "card-title", r.title));
-        head.appendChild(el("span", "tag", r.tag || "도구"));
-        card.appendChild(head);
+        const row = el("article", "board-row");
 
-        const meta = el("div", "card-meta");
-        meta.appendChild(el("span", "", r.author || "위원"));
-        meta.appendChild(el("span", "", r.date || ""));
-        card.appendChild(meta);
+        const main = el("div", "board-main");
+        const titleRow = el("div", "board-title-row");
+        const titleEl = el("h3", "board-title clickable", r.title);
+        titleEl.title = "눌러서 전체 내용 · 댓글 보기";
+        titleEl.addEventListener("click", () => openDetailModal("resources", r));
+        titleRow.appendChild(titleEl);
+        main.appendChild(titleRow);
 
-        if (r.summary) card.appendChild(el("p", "card-body", r.summary));
-        if (r.note) card.appendChild(el("div", "note-box", r.note));
+        const tags = parseTags(r.tag);
+        if (tags.length) {
+          const tagWrap = el("div", "board-tags");
+          tags.forEach((t) => tagWrap.appendChild(el("span", "tag tag-sm", t)));
+          main.appendChild(tagWrap);
+        }
 
-        const foot = el("div", "card-foot");
+        const previewText = [r.summary, r.note].filter(Boolean).join(" · ");
+        if (previewText) {
+          const preview = el("div", "board-preview", previewText);
+          preview.addEventListener("click", () => openDetailModal("resources", r));
+          main.appendChild(preview);
+        }
+        row.appendChild(main);
+
+        row.appendChild(el("div", "board-author", r.author || "위원"));
+
+        const dates = el("div", "board-dates");
+        appendTimestampMeta(dates, "resources", r);
+        row.appendChild(dates);
+
+        const ops = el("div", "board-ops");
         const links = el("div", "links-row");
         appendFileLinks(links, r, "링크 열기");
-        foot.appendChild(links);
-        foot.appendChild(makeActionButtons("resources", r));
-        card.appendChild(foot);
-        grid.appendChild(card);
+        ops.appendChild(links);
+        ops.appendChild(makeActionButtons("resources", r));
+        row.appendChild(ops);
+
+        board.appendChild(row);
       });
-      container.appendChild(grid);
+      container.appendChild(board);
     }
 
     function proposalStatusClass(st) {
@@ -1571,7 +1853,7 @@
 
         const meta = el("div", "card-meta");
         meta.appendChild(el("span", "", p.author || "위원"));
-        if (p.date) meta.appendChild(el("span", "", formatDate(p.date)));
+        appendTimestampMeta(meta, "proposals", p);
         card.appendChild(meta);
 
         if (p.body) card.appendChild(el("p", "card-body", p.body));
@@ -1806,17 +2088,68 @@
         r1.appendChild(lbl);
         r1.appendChild(sel);
       } else if (type === "resources") {
-        const lbl = el("label", "field-label", "태그");
-        const sel = el("select", "select");
-        sel.id = "fTag";
-        RESOURCE_TAGS.filter((t) => t !== "전체").forEach((t) => {
-          const opt = el("option", "", t);
-          opt.value = t;
-          if ((item && item.tag) === t) opt.selected = true;
-          sel.appendChild(opt);
+        selectedResourceTags = parseTags(item && item.tag).filter((t) => t !== "전체");
+        sessionResourceTags = [...selectedResourceTags];
+        const lbl = el("label", "field-label", "태그 (다중 선택 · 없는 태그는 직접 추가)");
+        const picker = el("div", "tag-picker");
+        picker.id = "fTagPicker";
+        const chipsWrap = el("div", "tag-picker-chips");
+        chipsWrap.id = "fTagChips";
+
+        const renderTagChips = () => {
+          chipsWrap.textContent = "";
+          getAllResourceTags().forEach((t) => {
+            const active = selectedResourceTags.includes(t);
+            const btn = el("button", active ? "tag-chip active" : "tag-chip", t);
+            btn.type = "button";
+            btn.dataset.tag = t;
+            btn.setAttribute("aria-pressed", active ? "true" : "false");
+            btn.addEventListener("click", () => {
+              if (selectedResourceTags.includes(t)) {
+                selectedResourceTags = selectedResourceTags.filter((x) => x !== t);
+              } else {
+                if (selectedResourceTags.length >= 20) return showToast("태그는 최대 20개까지 선택할 수 있습니다.");
+                selectedResourceTags.push(t);
+              }
+              renderTagChips();
+            });
+            chipsWrap.appendChild(btn);
+          });
+        };
+
+        const addRow = el("div", "tag-add-row");
+        const inpNew = el("input", "input");
+        inpNew.id = "fTagNew";
+        inpNew.type = "text";
+        inpNew.maxLength = 40;
+        inpNew.placeholder = "새 태그 입력 (쉼표로 여러 개 추가 가능)";
+        const btnAdd = el("button", "btn", "+ 태그 추가");
+        btnAdd.id = "btnAddTag";
+        btnAdd.type = "button";
+
+        const addNewTags = () => {
+          const check = validatePendingTags(inpNew.value, selectedResourceTags);
+          if (!check.ok) return showToast(check.error);
+          if (!check.parsed.length) return;
+          for (const t of check.parsed) {
+            if (!sessionResourceTags.includes(t)) sessionResourceTags.push(t);
+          }
+          selectedResourceTags = [...selectedResourceTags, ...check.toAdd];
+          inpNew.value = "";
+          renderTagChips();
+        };
+
+        btnAdd.addEventListener("click", addNewTags);
+        inpNew.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            addNewTags();
+          }
         });
-        r1.appendChild(lbl);
-        r1.appendChild(sel);
+        addRow.append(inpNew, btnAdd);
+        renderTagChips();
+        picker.append(chipsWrap, addRow);
+        r1.append(lbl, picker);
 
         const lbl3 = el("label", "field-label", "첨부파일명 · 추가 링크 (선택)");
         const inp3 = el("input", "input");
@@ -1863,6 +2196,8 @@
       if (fInp) fInp.value = "";
       const fSt = document.getElementById("fFileStatus");
       if (fSt) setAttachment("");
+      selectedResourceTags = [];
+      sessionResourceTags = [];
       editing = null;
     }
 
@@ -1876,13 +2211,14 @@
       const author = document.getElementById("fAuthor").value.trim() || "위원";
       const body = document.getElementById("fBody").value.trim();
       const link = document.getElementById("fLink").value.trim();
+      const isMove = Boolean(editing && editing.type !== type);
+      const isUpdate = Boolean(editing && !isMove);
 
       let payload = {};
       if (type === "notices") {
         payload = {
           title,
           author,
-          date: todayStr(),
           category: document.getElementById("fCategory").value,
           pinned: document.getElementById("fPinned").checked ? 1 : 0,
           body,
@@ -1894,34 +2230,34 @@
           owner: author,
           collaborators: document.getElementById("fCollab").value.trim(),
           status: document.getElementById("fStatus").value,
-          updated: todayStr(),
           summary: body,
           link,
           repo_url: document.getElementById("fRepoUrl").value.trim(),
           deploy_url: document.getElementById("fDeployUrl").value.trim()
         };
+        if (!isUpdate) payload.updated = todayStr();
       } else if (type === "proposals") {
         payload = {
           title,
           author,
-          date: todayStr(),
           status: document.getElementById("fProposalStatus").value,
           body,
           link
         };
       } else {
+        const check = validatePendingTags($("fTagNew")?.value, selectedResourceTags);
+        if (!check.ok) return showToast(check.error);
+        const finalTags = [...selectedResourceTags, ...check.toAdd].filter((t) => t !== "전체");
         payload = {
           title,
           author,
-          date: todayStr(),
-          tag: document.getElementById("fTag").value,
+          tag: finalTags.join(", "),
           summary: body,
           url: link,
           note: document.getElementById("fNote").value.trim()
         };
       }
 
-      const isMove = Boolean(editing && editing.type !== type);
       if (!canEdit()) return;
       if ([link, payload.repo_url, payload.deploy_url].some(u => u && !safeUrl(u))) {
         return showToast("링크는 유효한 HTTPS 주소를 입력해 주세요.");
