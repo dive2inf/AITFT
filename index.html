@@ -838,9 +838,10 @@
       </div>
 
       <div id="fileUploadWrap" class="field-group">
-        <label class="field-label" for="fFile">파일 첨부 (구글 드라이브 자동 업로드 · 최대 10MB)</label>
-        <input id="fFile" class="input" type="file" accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.docx,.xlsx,.pptx,.txt" style="padding:8px 10px;">
-        <div id="fFileStatus" class="member-sub" style="min-height:16px;"></div>
+        <label class="field-label" for="fFile">첨부파일 (모든 형식 · 최대 30MB)</label>
+        <input id="fFile" class="input" type="file" style="padding:8px 10px;">
+        <div id="fFileStatus" class="member-sub" role="status" style="min-height:16px;"></div>
+        <button id="removeAttachment" class="btn" type="button" hidden>첨부 연결 해제</button>
       </div>
 
       <div id="extraRow3" class="field-group"></div>
@@ -1106,9 +1107,31 @@
       } catch { return null; }
     }
 
+    const MAX_FILE_BYTES = 30 * 1024 * 1024;
+    let attachmentUrl = "";
+
     function safeFileName(name) {
-      return typeof name === "string" && !/[\\/:*?"<>|\u0000-\u001f\u202a-\u202e]/.test(name)
-        && /\.(pdf|png|jpe?g|webp|gif|docx|xlsx|pptx|txt)$/i.test(name);
+      return typeof name === "string" && !!name.trim() && name.length <= 255 &&
+        ![".", ".."].includes(name.trim()) && !/[\\/\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(name);
+    }
+
+    function fileLinks(item) {
+      const original = (item?.link || item?.url || "").trim();
+      // Before attachment_url existed the upload handler placed Drive files in the link field.
+      const legacy = !item?.attachment_url && /^https:\/\/drive\.google\.com\/(?:file\/d\/|open\?.*id=)/i.test(original);
+      return {related:legacy ? "" : original, attachment:item?.attachment_url || (legacy ? original : "")};
+    }
+
+    function appendFileLinks(container, item, label = "관련 링크") {
+      const {related, attachment} = fileLinks(item);
+      if (related) container.append(makeLinkPill(related, label));
+      if (attachment) container.append(makeLinkPill(attachment, "첨부파일"));
+    }
+
+    function setAttachment(url, message) {
+      attachmentUrl = url || "";
+      $("removeAttachment").hidden = !attachmentUrl;
+      $("fFileStatus").textContent = message || (attachmentUrl ? "기존 첨부파일이 연결되어 있습니다. 새 파일을 올리면 교체됩니다." : "");
     }
 
     async function downloadAttachment(id, url) {
@@ -1123,10 +1146,18 @@
         return;
       }
       try {
-        if (!safeFileName(res.file_name) || typeof res.data_base64 !== "string" || res.data_base64.length > 13981016) throw Error();
-        const data = Uint8Array.from(atob(res.data_base64), ch => ch.charCodeAt(0));
-        if (data.length > 10 * 1024 * 1024) throw Error();
-        downloadText(res.file_name, data, "application/octet-stream");
+        if (!safeFileName(res.file_name) || typeof res.data_base64 !== "string" || res.data_base64.length > Math.ceil(MAX_FILE_BYTES / 3) * 4) throw Error();
+        const parts = [];
+        let total = 0;
+        for (let i = 0; i < res.data_base64.length; i += 262144) {
+          const chunk = atob(res.data_base64.slice(i, i + 262144));
+          total += chunk.length;
+          if (total > MAX_FILE_BYTES) throw Error();
+          const bytes = new Uint8Array(chunk.length);
+          for (let j = 0; j < chunk.length; j++) bytes[j] = chunk.charCodeAt(j);
+          parts.push(bytes);
+        }
+        downloadText(res.file_name, new Blob(parts, {type:"application/octet-stream"}), "application/octet-stream");
       } catch { showToast("첨부파일 형식을 확인해 주세요."); }
     }
 
@@ -1249,7 +1280,7 @@
 
         const foot = el("div", "card-foot");
         const links = el("div", "links-row");
-        if (n.link) links.appendChild(makeLinkPill(n.link, "관련 기사·링크"));
+        appendFileLinks(links, n, "관련 기사·링크");
         foot.appendChild(links);
         foot.appendChild(makeActionButtons("notices", n));
         card.appendChild(foot);
@@ -1290,52 +1321,22 @@
       return wrap;
     }
 
-    function splitProjectLinks(p) {
-      let repoUrl = (p.repo_url || "").trim();
-      let deployUrl = (p.deploy_url || "").trim();
-      let relatedUrl = "";
-      const artifactUrls = [];
-      const isGithubRepo = (u) => /^https?:\/\/(www\.)?github\.com\/[^/]+\/[^/]+/i.test(u);
-
-      const mainLink = (p.link || "").trim();
-      if (mainLink) {
-        if (!repoUrl && isGithubRepo(mainLink)) repoUrl = mainLink;
-        else if (!deployUrl && /^https?:\/\//i.test(mainLink) && !/drive\.google\.com/i.test(mainLink)) deployUrl = mainLink;
-        else if (mainLink !== repoUrl && mainLink !== deployUrl) relatedUrl = mainLink;
+    function appendProjectLinkPills(container, p) {
+      for (const [url, label, cls] of [[p.repo_url, "GitHub 저장소", "repo"], [p.deploy_url, "배포 링크", "deploy"]]) {
+        if (!url?.trim()) continue;
+        const pill = makeLinkPill(url, label);
+        pill.classList.add(cls);
+        container.append(pill);
       }
-
-      const artText = (p.artifact || "").trim();
-      const urlMatches = artText.match(/https?:\/\/[^\s)]+/gi) || [];
-      urlMatches.forEach((u) => {
-        if (!repoUrl && isGithubRepo(u)) repoUrl = u;
-        else if (!deployUrl && !isGithubRepo(u) && !/drive\.google\.com/i.test(u)) deployUrl = u;
-        else if (u !== repoUrl && u !== deployUrl && u !== relatedUrl && artifactUrls.indexOf(u) === -1) {
-          artifactUrls.push(u);
+      appendFileLinks(container, p);
+      // Keep legacy secondary URLs accessible without assigning them to an unrelated field.
+      const seen = new Set([p.repo_url, p.deploy_url, p.link, p.attachment_url].filter(Boolean));
+      for (const url of (p.artifact || "").match(/https:\/\/[^\s)]+/gi) || []) {
+        if (!seen.has(url)) {
+          container.append(makeLinkPill(url, "기존 보조 링크"));
+          seen.add(url);
         }
-      });
-
-      return { repoUrl, deployUrl, relatedUrl, artifactUrls };
-    }
-
-    function appendProjectLinkPills(linksContainer, p) {
-      const { repoUrl, deployUrl, relatedUrl, artifactUrls } = splitProjectLinks(p);
-      if (repoUrl) {
-        const rPill = makeLinkPill(repoUrl, "GitHub 저장소");
-        rPill.classList.add("repo");
-        linksContainer.appendChild(rPill);
       }
-      if (deployUrl) {
-        const dPill = makeLinkPill(deployUrl, "배포 링크");
-        dPill.classList.add("deploy");
-        linksContainer.appendChild(dPill);
-      }
-      if (relatedUrl) {
-        const label = /drive\.google\.com/i.test(relatedUrl) ? "첨부자료" : "관련 링크";
-        linksContainer.appendChild(makeLinkPill(relatedUrl, label));
-      }
-      artifactUrls.forEach((u, idx) => {
-        linksContainer.appendChild(makeLinkPill(u, artifactUrls.length > 1 ? `첨부자료 ${idx + 1}` : "첨부자료"));
-      });
     }
 
     function buildCommentsSection(targetId, onAfterChange) {
@@ -1422,8 +1423,7 @@
       if (type === "projects") {
         appendProjectLinkPills(links, latest);
       } else {
-        const u = latest.link || latest.url || "";
-        if (u) links.appendChild(makeLinkPill(u, "첨부 · 관련 링크"));
+        appendFileLinks(links, latest);
       }
       if (links.childNodes.length) bodyEl.appendChild(links);
 
@@ -1536,7 +1536,7 @@
 
         const foot = el("div", "card-foot");
         const links = el("div", "links-row");
-        if (r.url) links.appendChild(makeLinkPill(r.url, "링크 열기"));
+        appendFileLinks(links, r, "링크 열기");
         foot.appendChild(links);
         foot.appendChild(makeActionButtons("resources", r));
         card.appendChild(foot);
@@ -1578,7 +1578,7 @@
 
         const foot = el("div", "card-foot");
         const links = el("div", "links-row");
-        if (p.link) links.appendChild(makeLinkPill(p.link, "첨부 · 관련 링크"));
+        appendFileLinks(links, p);
         foot.appendChild(links);
         foot.appendChild(makeActionButtons("proposals", p));
         card.appendChild(foot);
@@ -1765,7 +1765,7 @@
         r1.appendChild(lbl);
         r1.appendChild(sel);
 
-        const { repoUrl, deployUrl } = item ? splitProjectLinks(item) : { repoUrl: "", deployUrl: "" };
+        const repoUrl = item?.repo_url || "", deployUrl = item?.deploy_url || "";
         const lblRepo = el("label", "field-label", "GitHub 저장소 링크 (선택)");
         const inpRepo = el("input", "input");
         inpRepo.id = "fRepoUrl";
@@ -1793,25 +1793,6 @@
         r2.appendChild(lbl2);
         r2.appendChild(inp2);
 
-        const lbl3 = el("label", "field-label", "산출물 · 파일명 · 보조 링크 (선택)");
-        const inp3 = el("input", "input");
-        inp3.id = "fArtifact";
-        inp3.type = "text";
-        inp3.placeholder = "예: v7.html 또는 데모 URL";
-        inp3.value = (item && item.artifact) || "";
-        r3.appendChild(lbl3);
-        r3.appendChild(inp3);
-        if (isAdmin()) {
-          r3.append(el("div", "note-box", "외부 공개용 소개 · 두 칸 모두 입력하면 진행 단계와 함께 공개됩니다. 비공개로 전환하려면 두 칸을 비우세요. 이름, 내부 링크, 환자 정보는 입력하지 마세요."));
-          for (const [id, key, title] of [["fPublicTitle","public_title","공개 제목"],["fPublicSummary","public_summary","공개 소개"]]) {
-            const label = el("label", "field-label", title);
-            label.htmlFor = id;
-            const field = el(key === "public_title" ? "input" : "textarea", key === "public_title" ? "input" : "textarea");
-            field.id = id;
-            field.value = item?.[key] || "";
-            r3.append(label, field);
-          }
-        }
       } else if (type === "proposals") {
         const lbl = el("label", "field-label", "진행 상태");
         const sel = el("select", "select");
@@ -1863,8 +1844,9 @@
         (item && (item.author || item.owner)) || "";
       document.getElementById("fBody").value =
         (item && (item.body || item.summary)) || "";
-      document.getElementById("fLink").value =
-        (item && (item.link || item.url)) || "";
+      const files = fileLinks(item);
+      $("fLink").value = files.related;
+      setAttachment(files.attachment);
 
       renderExtraFields(targetType, item);
       document.getElementById("sheetBackdrop").classList.add("open");
@@ -1880,7 +1862,7 @@
       const fInp = document.getElementById("fFile");
       if (fInp) fInp.value = "";
       const fSt = document.getElementById("fFileStatus");
-      if (fSt) fSt.textContent = "";
+      if (fSt) setAttachment("");
       editing = null;
     }
 
@@ -1915,7 +1897,6 @@
           updated: todayStr(),
           summary: body,
           link,
-          artifact: document.getElementById("fArtifact").value.trim(),
           repo_url: document.getElementById("fRepoUrl").value.trim(),
           deploy_url: document.getElementById("fDeployUrl").value.trim()
         };
@@ -1945,14 +1926,7 @@
       if ([link, payload.repo_url, payload.deploy_url].some(u => u && !safeUrl(u))) {
         return showToast("링크는 유효한 HTTPS 주소를 입력해 주세요.");
       }
-      if (isAdmin() && type === "projects") {
-        payload.public_title = $("fPublicTitle").value.trim();
-        payload.public_summary = $("fPublicSummary").value.trim();
-        if (!!payload.public_title !== !!payload.public_summary) return showToast("공개 제목과 소개를 모두 입력하거나 둘 다 비워 주세요.");
-        if (payload.public_title && (!editing || payload.public_title !== editing.item.public_title ||
-            payload.public_summary !== editing.item.public_summary) &&
-            !confirm("공개 제목과 소개, 진행 단계가 누구에게나 표시됩니다. 공개해도 되는 내용인지 확인하셨나요?")) return;
-      }
+      payload.attachment_url = attachmentUrl;
       const ticket = formId;
       const updating = Boolean(editing);
       $("btnSaveSheet").disabled = true;
@@ -2047,6 +2021,13 @@
     document.getElementById("btnCancelSheet").addEventListener("click", closeSheet);
     document.getElementById("btnSaveSheet").addEventListener("click", saveSheet);
 
+    $("removeAttachment").addEventListener("click", () => {
+      ++uploadId;
+      $("fFile").value = "";
+      $("btnSaveSheet").disabled = false;
+      setAttachment("", "저장하면 게시글에서 첨부 연결만 해제됩니다.");
+    });
+
     $("fFile").addEventListener("change", (ev) => {
       const file = ev.target.files[0];
       const status = $("fFileStatus");
@@ -2054,8 +2035,8 @@
       $("btnSaveSheet").disabled = false;
       status.textContent = "";
       if (!file || !canEdit()) return;
-      if (!safeFileName(file.name) || !file.size || file.size > 10 * 1024 * 1024) {
-        status.textContent = "10MB 이하 PDF, PNG, JPG, GIF, WebP, DOCX, XLSX, PPTX 또는 TXT 파일을 선택하세요.";
+      if (!safeFileName(file.name) || !file.size || file.size > MAX_FILE_BYTES) {
+        status.textContent = "파일명과 크기를 확인하세요. 비어 있지 않은 모든 형식을 30MB까지 올릴 수 있습니다.";
         ev.target.value = "";
         return;
       }
@@ -2076,8 +2057,7 @@
         if (ticket !== uploadId || !canEdit()) return;
         $("btnSaveSheet").disabled = false;
         if (res.ok && safeUrl(res.url)) {
-          $("fLink").value = res.url;
-          status.textContent = "비공개 업로드 완료 · 게시글을 저장하면 위원이 내려받을 수 있습니다.";
+          setAttachment(res.url, file.name + " · 업로드 완료. 게시글을 저장하면 위원이 내려받을 수 있습니다.");
         } else status.textContent = res.error || "업로드에 실패했습니다.";
       };
       reader.readAsDataURL(file);
