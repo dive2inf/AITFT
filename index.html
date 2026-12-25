@@ -482,44 +482,173 @@
       flex-direction: column;
       gap: 8px;
     }
-    .comment-head {
+    .comment-toggle {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      width: 100%;
+      padding: 4px 2px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-family: inherit;
       font-size: 12px;
       font-weight: 700;
       color: var(--quiet);
+      cursor: pointer;
+      text-align: left;
+    }
+    .comment-toggle:hover { color: var(--text); }
+    .comment-toggle-arrow {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--faint);
+    }
+    .comment-content {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
     }
     .comment-item {
       background: var(--fill);
       border-radius: 10px;
-      padding: 8px 10px;
+      padding: 9px 11px;
       font-size: 13px;
-      line-height: 1.4;
+      line-height: 1.5;
     }
     .comment-meta {
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
       font-size: 11px;
       color: var(--quiet);
-      margin-bottom: 3px;
+      margin-bottom: 5px;
     }
-    .comment-del {
+    .comment-meta-info {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .comment-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .comment-edit, .comment-del {
       appearance: none;
       border: 0;
       background: transparent;
-      color: var(--red);
+      font-family: inherit;
       font-size: 11px;
       font-weight: 600;
       cursor: pointer;
-      padding: 0 4px;
+      padding: 2px 4px;
     }
-    .comment-form {
+    .comment-edit { color: var(--blue); }
+    .comment-del { color: var(--red); }
+    .comment-form, .comment-edit-form {
       display: flex;
+      flex-direction: column;
       gap: 6px;
-      align-items: center;
     }
-    .comment-form .input {
+    .fmt-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+    .fmt-btn {
+      appearance: none;
+      border: 0;
+      background: var(--card);
+      color: var(--quiet);
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 4px 8px;
+      border-radius: 7px;
+      cursor: pointer;
+      box-shadow: inset 0 0 0 1px var(--fill);
+    }
+    .fmt-btn:hover { color: var(--text); background: var(--fill); }
+    .comment-textarea {
+      min-height: 68px;
       padding: 8px 10px;
       font-size: 13px;
+      line-height: 1.5;
+      background: var(--card);
+      box-shadow: inset 0 0 0 1px var(--fill);
+    }
+    .comment-form-foot {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .comment-hint {
+      font-size: 11px;
+      color: var(--faint);
+    }
+    .comment-form-btns {
+      display: inline-flex;
+      gap: 6px;
+      margin-left: auto;
+    }
+    .comment-form-btns .btn {
+      min-height: 32px;
+      padding: 0 12px;
+      font-size: 12px;
+    }
+    .fmt-body {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      word-break: break-word;
+    }
+    .fmt-p { margin: 0; }
+    .fmt-list {
+      margin: 2px 0;
+      padding-left: 20px;
+    }
+    .fmt-list li { margin: 2px 0; }
+    .fmt-quote {
+      margin: 2px 0;
+      padding: 4px 10px;
+      border-left: 3px solid var(--quiet);
+      color: var(--quiet);
+      background: rgba(128, 128, 128, 0.08);
+      border-radius: 0 6px 6px 0;
+    }
+    .fmt-code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      padding: 1px 5px;
+      border-radius: 5px;
+      background: rgba(128, 128, 128, 0.16);
+    }
+    .fmt-pre {
+      margin: 2px 0;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: rgba(128, 128, 128, 0.14);
+      overflow-x: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      line-height: 1.45;
+      white-space: pre-wrap;
+    }
+    .fmt-link {
+      color: var(--blue);
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }
+    .comment-empty {
+      font-size: 12px;
+      color: var(--faint);
+      padding: 2px 2px 4px;
     }
     .actions-row {
       display: flex;
@@ -1080,6 +1209,8 @@
     let projectFilter = "전체", resourceFilter = "전체", proposalFilter = "전체";
     let editing = null, confirmDeleteKey = null;
     let selectedResourceTags = [], sessionResourceTags = [];
+    let expandedComments = new Set(), editingCommentId = null, activeDetail = null;
+    let commentDrafts = new Map(), commentEditDrafts = new Map(), inFlightEdits = new Map(), draftSeq = 0;
 
     function isMember() {
       return !!session && Date.now() < expiresAt && Object.hasOwn(ROLES, authState.permission);
@@ -1182,6 +1313,7 @@
       }
       authState = data.user;
       for (const key of Object.keys(state)) state[key] = data[key];
+      pruneStaleEditDrafts();
       if (!isAdmin()) state.requests = [];
       if (!canEdit() && $("sheetBackdrop").classList.contains("open")) closeSheet();
       render();
@@ -1223,6 +1355,12 @@
       activeTab = "notices";
       projectFilter = resourceFilter = proposalFilter = "전체";
       confirmDeleteKey = null;
+      expandedComments = new Set();
+      editingCommentId = null;
+      activeDetail = null;
+      commentDrafts = new Map();
+      commentEditDrafts = new Map();
+      inFlightEdits = new Map();
       searchQuery = "";
       closeSheet();
       $("detailBackdrop").classList.remove("open");
@@ -1652,57 +1790,473 @@
       }
     }
 
-    function buildCommentsSection(targetId, onAfterChange) {
+    function appendInlineFormatted(parent, line) {
+      const tokenRe = /```((?:(?!```)[^\n])+)```|`([^`\n]+)`|\*\*([^*\n]+(?:\*[^*\n]+)*)\*\*|~~([^~\n]+)~~|\*([^*\n]+)\*|\[([^\]\n]+)\]\((https:\/\/[^\s)]+)\)|(https:\/\/[^\s<>()]+)/g;
+      let last = 0, match;
+      while ((match = tokenRe.exec(line)) !== null) {
+        if (match.index > last) parent.appendChild(document.createTextNode(line.slice(last, match.index)));
+        if (match[1] !== undefined || match[2] !== undefined) {
+          parent.appendChild(el("code", "fmt-code", match[1] !== undefined ? match[1] : match[2]));
+        } else if (match[3] !== undefined) {
+          parent.appendChild(el("strong", "", match[3]));
+        } else if (match[4] !== undefined) {
+          parent.appendChild(el("s", "", match[4]));
+        } else if (match[5] !== undefined) {
+          parent.appendChild(el("em", "", match[5]));
+        } else if (match[6] !== undefined && match[7] !== undefined) {
+          const u = safeUrl(match[7]);
+          if (u) {
+            const a = el("a", "fmt-link", match[6]);
+            a.href = u.href; a.target = "_blank"; a.rel = "noopener noreferrer";
+            parent.appendChild(a);
+          } else {
+            parent.appendChild(document.createTextNode(match[0]));
+          }
+        } else if (match[8] !== undefined) {
+          let rawUrl = match[8], trail = "";
+          while (/[.,;:!?]$/.test(rawUrl)) { trail = rawUrl.slice(-1) + trail; rawUrl = rawUrl.slice(0, -1); }
+          const u = safeUrl(rawUrl);
+          if (u) {
+            const a = el("a", "fmt-link", rawUrl);
+            a.href = u.href; a.target = "_blank"; a.rel = "noopener noreferrer";
+            parent.appendChild(a);
+            if (trail) parent.appendChild(document.createTextNode(trail));
+          } else {
+            parent.appendChild(document.createTextNode(match[0]));
+          }
+        }
+        last = tokenRe.lastIndex;
+      }
+      if (last < line.length) parent.appendChild(document.createTextNode(line.slice(last)));
+    }
+
+    function renderFormattedText(raw) {
+      const box = el("div", "comment-body fmt-body");
+      const lines = String(raw || "").replace(/\r\n?/g, "\n").split("\n");
+      const singleFenceRe = /^\s*```((?:(?!```).)+)```\s*$/;
+      const multiFenceStartRe = /^\s*```[A-Za-z0-9_+#.-]*\s*$/;
+      const multiFenceEndRe = /^\s*```\s*$/;
+      const isMultiFenceStart = (idx) =>
+        multiFenceStartRe.test(lines[idx]) &&
+        idx + 1 < lines.length &&
+        lines.slice(idx + 1).some((l) => l.trim() !== "");
+      let i = 0;
+      while (i < lines.length) {
+        const line = lines[i];
+        if (!line.trim()) { i++; continue; }
+        const singleFence = singleFenceRe.exec(line);
+        if (singleFence) {
+          const pre = el("pre", "fmt-pre");
+          pre.appendChild(el("code", "", singleFence[1]));
+          box.appendChild(pre);
+          i++;
+          continue;
+        }
+        if (isMultiFenceStart(i)) {
+          const codeLines = [];
+          i++;
+          while (i < lines.length && !multiFenceEndRe.test(lines[i])) {
+            codeLines.push(lines[i]);
+            i++;
+          }
+          if (i < lines.length) i++;
+          const pre = el("pre", "fmt-pre");
+          pre.appendChild(el("code", "", codeLines.join("\n")));
+          box.appendChild(pre);
+          continue;
+        }
+        if (/^\s*[-*]\s+/.test(line)) {
+          const ul = el("ul", "fmt-list");
+          while (i < lines.length && /^\s*[-*]\s+/.test(lines[i])) {
+            const li = el("li");
+            appendInlineFormatted(li, lines[i].replace(/^\s*[-*]\s+/, ""));
+            ul.appendChild(li);
+            i++;
+          }
+          box.appendChild(ul);
+          continue;
+        }
+        if (/^\s*\d+\.\s+/.test(line)) {
+          const ol = el("ol", "fmt-list");
+          while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
+            const m = /^\s*(\d+)\.\s+(.*)/.exec(lines[i]);
+            const li = el("li");
+            const num = Number(m[1]);
+            if (Number.isSafeInteger(num) && num >= 0 && num <= 999999) li.value = num;
+            appendInlineFormatted(li, m[2]);
+            ol.appendChild(li);
+            i++;
+          }
+          box.appendChild(ol);
+          continue;
+        }
+        if (/^\s*>\s?/.test(line)) {
+          const bq = el("blockquote", "fmt-quote");
+          let first = true;
+          while (i < lines.length && /^\s*>\s?/.test(lines[i])) {
+            if (!first) bq.appendChild(document.createElement("br"));
+            appendInlineFormatted(bq, lines[i].replace(/^\s*>\s?/, ""));
+            first = false;
+            i++;
+          }
+          box.appendChild(bq);
+          continue;
+        }
+        const p = el("p", "fmt-p");
+        let first = true;
+        while (
+          i < lines.length &&
+          lines[i].trim() &&
+          !singleFenceRe.test(lines[i]) &&
+          !isMultiFenceStart(i) &&
+          !/^\s*(?:[-*]\s+|\d+\.\s+|>\s?)/.test(lines[i])
+        ) {
+          if (!first) p.appendChild(document.createElement("br"));
+          appendInlineFormatted(p, lines[i]);
+          first = false;
+          i++;
+        }
+        box.appendChild(p);
+      }
+      return box;
+    }
+
+    function applyFormatToTextarea(ta, spec) {
+      const start = ta.selectionStart ?? ta.value.length;
+      const end = ta.selectionEnd ?? ta.value.length;
+      const selected = ta.value.slice(start, end);
+      let nextVal, selStart, selEnd;
+      if (spec.linePrefix) {
+        const lineStart = ta.value.lastIndexOf("\n", start - 1) + 1;
+        const block = ta.value.slice(lineStart, end);
+        const target = block || spec.placeholder;
+        const formatted = target.split("\n").map((l) => spec.linePrefix + l).join("\n");
+        nextVal = ta.value.slice(0, lineStart) + formatted + ta.value.slice(end);
+        selStart = lineStart + spec.linePrefix.length;
+        selEnd = lineStart + formatted.length;
+      } else {
+        const inner = selected || spec.placeholder;
+        const wrapped = spec.prefix + inner + spec.suffix;
+        nextVal = ta.value.slice(0, start) + wrapped + ta.value.slice(end);
+        selStart = start + spec.prefix.length;
+        selEnd = selStart + inner.length;
+      }
+      ta.value = nextVal;
+      ta.dispatchEvent(new Event("input"));
+      ta.focus();
+      try { ta.setSelectionRange(selStart, selEnd); } catch {}
+    }
+
+    function buildFormatToolbar(ta) {
+      const bar = el("div", "fmt-toolbar");
+      const specs = [
+        { label: "굵게", prefix: "**", suffix: "**", placeholder: "굵은 글씨" },
+        { label: "기울임", prefix: "*", suffix: "*", placeholder: "기울임" },
+        { label: "취소선", prefix: "~~", suffix: "~~", placeholder: "취소선" },
+        { label: "코드", prefix: "`", suffix: "`", placeholder: "코드" },
+        { label: "목록", linePrefix: "- ", placeholder: "항목" },
+        { label: "인용", linePrefix: "> ", placeholder: "인용문" }
+      ];
+      specs.forEach((spec) => {
+        const btn = el("button", "fmt-btn", spec.label);
+        btn.type = "button";
+        btn.addEventListener("click", () => applyFormatToTextarea(ta, spec));
+        bar.appendChild(btn);
+      });
+      return bar;
+    }
+
+    function commentRevision(c) {
+      return { baseBody: c?.body || "", baseUpdatedAt: c?.updated_at || "" };
+    }
+
+    function saveEditDraft(c, value) {
+      commentEditDrafts.set(c.id, { draft: value, ...commentRevision(c), seq: ++draftSeq });
+    }
+
+    function getValidEditDraft(c) {
+      const entry = commentEditDrafts.get(c.id);
+      if (!entry) return null;
+      if (entry.baseBody !== (c.body || "") || entry.baseUpdatedAt !== (c.updated_at || "")) {
+        commentEditDrafts.delete(c.id);
+        return null;
+      }
+      return entry.draft;
+    }
+
+    function pruneStaleEditDrafts() {
+      for (const [id, entry] of commentEditDrafts.entries()) {
+        const current = state.comments.find((c) => c.id === id);
+        if (!current) {
+          commentEditDrafts.delete(id);
+          continue;
+        }
+        if (entry.baseBody !== (current.body || "") || entry.baseUpdatedAt !== (current.updated_at || "")) {
+          const activeReqs = inFlightEdits.get(id);
+          const minSubmittedSeq = activeReqs && activeReqs.size ? Math.min(...activeReqs.values()) : undefined;
+          if (minSubmittedSeq !== undefined && entry.seq > minSubmittedSeq) {
+            entry.baseBody = current.body || "";
+            entry.baseUpdatedAt = current.updated_at || "";
+          } else {
+            commentEditDrafts.delete(id);
+          }
+        }
+      }
+    }
+
+    function getNewDraftValue(targetId) {
+      return commentDrafts.get(targetId)?.value || "";
+    }
+
+    function syncNewDraft(targetId, value, sourceEl) {
+      if (value) commentDrafts.set(targetId, { value, seq: ++draftSeq });
+      else commentDrafts.delete(targetId);
+      document.querySelectorAll(".comment-new-input[data-draft-target]").forEach((taEl) => {
+        if (taEl !== sourceEl && taEl.dataset.draftTarget === targetId) taEl.value = value;
+      });
+    }
+
+    function syncEditDraft(c, value, sourceEl) {
+      saveEditDraft(c, value);
+      document.querySelectorAll(".comment-edit-input[data-comment-id]").forEach((taEl) => {
+        if (taEl !== sourceEl && taEl.dataset.commentId === c.id) taEl.value = value;
+      });
+    }
+
+    function syncContainerDrafts(container) {
+      if (!container) return;
+      container.querySelectorAll(".comment-new-input[data-draft-target]").forEach((taEl) => {
+        const targetId = taEl.dataset.draftTarget;
+        if (taEl.value !== getNewDraftValue(targetId)) syncNewDraft(targetId, taEl.value, taEl);
+      });
+      container.querySelectorAll(".comment-edit-input[data-comment-id]").forEach((taEl) => {
+        const current = state.comments.find((c) => c.id === taEl.dataset.commentId);
+        if (!current) return;
+        const existing = commentEditDrafts.get(current.id);
+        const baseline = existing ? existing.draft : (current.body || "");
+        if (taEl.value !== baseline) syncEditDraft(current, taEl.value, taEl);
+      });
+    }
+
+    function closeDetailModal() {
+      const backdrop = $("detailBackdrop");
+      if (!backdrop.classList.contains("open")) return;
+      syncContainerDrafts($("detailBody"));
+      editingCommentId = null;
+      activeDetail = null;
+      backdrop.classList.remove("open");
+      $("detailTitle").textContent = "";
+      $("detailBody").textContent = "";
+      if (isMember()) render();
+    }
+
+    function refreshDetailModalIfSame(targetId) {
+      if (!activeDetail || activeDetail.id !== targetId || !$("detailBackdrop").classList.contains("open")) return false;
+      const latest = (state[activeDetail.type] || []).find((x) => x.id === activeDetail.id);
+      if (!latest) {
+        closeDetailModal();
+        return true;
+      }
+      openDetailModal(activeDetail.type, latest);
+      return true;
+    }
+
+    function buildCommentsSection(targetId, { defaultOpen = false } = {}) {
       const cList = state.comments.filter((c) => c.target_id === targetId);
       const cBox = el("div", "comments-box");
-      cBox.appendChild(el("div", "comment-head", `위원 댓글 (${cList.length})`));
+      let isOpen = defaultOpen || expandedComments.has(targetId);
+
+      const toggleBtn = el("button", "comment-toggle");
+      toggleBtn.type = "button";
+      const labelSpan = el("span", "", `위원 댓글 (${cList.length})`);
+      const arrowSpan = el("span", "comment-toggle-arrow", isOpen ? "▾ 접기" : "▸ 펼치기");
+      toggleBtn.append(labelSpan, arrowSpan);
+      toggleBtn.setAttribute("aria-expanded", isOpen ? "true" : "false");
+
+      const content = el("div", "comment-content");
+      content.hidden = !isOpen;
+
+      toggleBtn.addEventListener("click", () => {
+        isOpen = !isOpen;
+        if (!defaultOpen) {
+          if (isOpen) expandedComments.add(targetId);
+          else {
+            expandedComments.delete(targetId);
+            if (cList.some((c) => c.id === editingCommentId)) editingCommentId = null;
+          }
+        }
+        content.hidden = !isOpen;
+        toggleBtn.setAttribute("aria-expanded", isOpen ? "true" : "false");
+        arrowSpan.textContent = isOpen ? "▾ 접기" : "▸ 펼치기";
+      });
+      cBox.appendChild(toggleBtn);
+
+      if (!cList.length) {
+        content.appendChild(el("div", "comment-empty", "아직 등록된 댓글이 없습니다."));
+      }
+
       cList.forEach((c) => {
         const item = el("div", "comment-item");
         const cMeta = el("div", "comment-meta");
-        cMeta.appendChild(el("span", "", `${c.author || "위원"} · ${formatDate(c.date) || c.date || ""}`));
-        if (isAdmin() || (canEdit() && c.author_id && c.author_id === authState.id)) {
+        const metaInfo = el("div", "comment-meta-info");
+        metaInfo.appendChild(el("span", "", `${c.author || "위원"} · ${formatDateTime(c.date) || c.date || ""}`));
+        if (c.updated_at) {
+          metaInfo.appendChild(el("span", "time-updated", `수정 ${formatDateTime(c.updated_at)}`));
+        }
+        cMeta.appendChild(metaInfo);
+
+        const canManage = isAdmin() || (canEdit() && c.author_id && c.author_id === authState.id);
+        if (canManage) {
+          const acts = el("div", "comment-actions");
+          const editBtn = el("button", "comment-edit", "수정");
+          editBtn.type = "button";
+          editBtn.addEventListener("click", () => {
+            const activeBox = $("detailBackdrop").classList.contains("open") ? $("detailBody") : $("boardArea");
+            syncContainerDrafts(activeBox);
+            editingCommentId = editingCommentId === c.id ? null : c.id;
+            if (!defaultOpen) expandedComments.add(targetId);
+            if (!refreshDetailModalIfSame(targetId)) render();
+          });
           const delBtn = el("button", "comment-del", "삭제");
           delBtn.type = "button";
           delBtn.addEventListener("click", async () => {
+            if (busy) return showToast("먼저 요청한 작업을 처리하고 있습니다.");
             if (await changeData({action:"delete_comment", id:c.id})) {
+              commentEditDrafts.delete(c.id);
+              if (editingCommentId === c.id) editingCommentId = null;
               showToast("댓글을 삭제했습니다");
-              if (onAfterChange && $("detailBackdrop").classList.contains("open")) onAfterChange();
+              refreshDetailModalIfSame(targetId);
             }
           });
-          cMeta.appendChild(delBtn);
+          acts.append(editBtn, delBtn);
+          cMeta.appendChild(acts);
         }
         item.appendChild(cMeta);
-        item.appendChild(el("div", "", c.body));
-        cBox.appendChild(item);
+
+        if (canManage && editingCommentId === c.id) {
+          const editForm = el("div", "comment-edit-form");
+          const editTa = el("textarea", "textarea comment-textarea comment-edit-input");
+          editTa.dataset.commentId = c.id;
+          const validDraft = getValidEditDraft(c);
+          editTa.value = validDraft !== null ? validDraft : (c.body || "");
+          editTa.placeholder = "수정할 댓글 내용을 입력하세요...";
+          editTa.addEventListener("input", () => {
+            syncEditDraft(c, editTa.value, editTa);
+          });
+          const foot = el("div", "comment-form-foot");
+          foot.appendChild(el("span", "comment-hint", "Enter: 줄바꿈 · 저장 버튼으로 저장"));
+          const btns = el("div", "comment-form-btns");
+          const cancelBtn = el("button", "btn", "취소");
+          cancelBtn.type = "button";
+          cancelBtn.addEventListener("click", () => {
+            commentEditDrafts.delete(c.id);
+            editingCommentId = null;
+            if (!refreshDetailModalIfSame(targetId)) render();
+          });
+          const saveBtn = el("button", "btn btn-primary", "저장");
+          saveBtn.type = "button";
+          saveBtn.addEventListener("click", async () => {
+            const submittedRaw = editTa.value;
+            const txt = submittedRaw.trim();
+            if (!txt) return showToast("댓글 내용을 입력해 주세요.");
+            if (busy) return showToast("먼저 요청한 작업을 처리하고 있습니다.");
+            if (commentEditDrafts.get(c.id)?.draft !== submittedRaw) saveEditDraft(c, submittedRaw);
+            const submittedSeq = commentEditDrafts.get(c.id)?.seq || 0;
+            const reqId = ++draftSeq;
+            let activeReqs = inFlightEdits.get(c.id);
+            if (!activeReqs) { activeReqs = new Map(); inFlightEdits.set(c.id, activeReqs); }
+            activeReqs.set(reqId, submittedSeq);
+            saveBtn.disabled = true;
+            let ok = false;
+            try {
+              ok = await changeData({action:"edit_comment", id:c.id, body:txt});
+            } finally {
+              activeReqs.delete(reqId);
+              if (!activeReqs.size && inFlightEdits.get(c.id) === activeReqs) inFlightEdits.delete(c.id);
+              saveBtn.disabled = false;
+            }
+            if (ok) {
+              const latestComment = state.comments.find((row) => row.id === c.id);
+              if (editTa.isConnected && editTa.value !== submittedRaw && latestComment) {
+                syncEditDraft(latestComment, editTa.value, editTa);
+              }
+              const after = commentEditDrafts.get(c.id);
+              const hasNewerDraft = Boolean(after && after.seq > submittedSeq);
+              if (!hasNewerDraft) {
+                commentEditDrafts.delete(c.id);
+                if (editingCommentId === c.id) editingCommentId = null;
+              }
+              render();
+              showToast("댓글을 수정했습니다");
+              refreshDetailModalIfSame(targetId);
+            }
+          });
+          btns.append(cancelBtn, saveBtn);
+          foot.appendChild(btns);
+          editForm.append(buildFormatToolbar(editTa), editTa, foot);
+          item.appendChild(editForm);
+        } else {
+          item.appendChild(renderFormattedText(c.body));
+        }
+        content.appendChild(item);
       });
 
       if (canEdit()) {
         const form = el("div", "comment-form");
-        const cInp = el("input", "input");
-        cInp.type = "text";
-        cInp.placeholder = "의견이나 댓글을 입력하세요...";
+        const cInp = el("textarea", "textarea comment-textarea comment-new-input");
+        cInp.dataset.draftTarget = targetId;
+        cInp.value = getNewDraftValue(targetId);
+        cInp.placeholder = "의견이나 댓글을 입력하세요... (**굵게**, *기울임*, `코드`, - 목록, Enter 줄바꿈)";
+        cInp.addEventListener("input", () => {
+          syncNewDraft(targetId, cInp.value, cInp);
+        });
+        const foot = el("div", "comment-form-foot");
+        foot.appendChild(el("span", "comment-hint", "Enter: 줄바꿈 · 등록 버튼을 눌러야 저장됩니다"));
+        const btns = el("div", "comment-form-btns");
         const cBtn = el("button", "btn btn-primary", "등록");
         cBtn.type = "button";
-        cBtn.style.flexShrink = "0";
         const submitComment = async () => {
-          const txt = cInp.value.trim();
+          const submittedRaw = cInp.value;
+          const txt = submittedRaw.trim();
           if (!txt) return;
-          if (await changeData({action:"add_comment", target_id:targetId, body:txt})) {
+          if (busy) return showToast("먼저 요청한 작업을 처리하고 있습니다.");
+          if (getNewDraftValue(targetId) !== submittedRaw) syncNewDraft(targetId, submittedRaw, cInp);
+          const submittedSeq = commentDrafts.get(targetId)?.seq || 0;
+          cBtn.disabled = true;
+          if (!defaultOpen) expandedComments.add(targetId);
+          const ok = await changeData({action:"add_comment", target_id:targetId, body:txt});
+          cBtn.disabled = false;
+          if (ok) {
+            if (cInp.isConnected && cInp.value !== submittedRaw) {
+              syncNewDraft(targetId, cInp.value, cInp);
+            }
+            const after = commentDrafts.get(targetId);
+            if (!after || after.seq === submittedSeq) {
+              syncNewDraft(targetId, "", cInp);
+              if (cInp.isConnected) cInp.value = "";
+            }
+            render();
             showToast("댓글을 등록했습니다");
-            if (onAfterChange && $("detailBackdrop").classList.contains("open")) onAfterChange();
+            refreshDetailModalIfSame(targetId);
           }
         };
         cBtn.addEventListener("click", submitComment);
-        cInp.addEventListener("keydown", (e) => { if (e.key === "Enter") submitComment(); });
-        form.appendChild(cInp);
-        form.appendChild(cBtn);
-        cBox.appendChild(form);
+        btns.appendChild(cBtn);
+        foot.appendChild(btns);
+        form.append(buildFormatToolbar(cInp), cInp, foot);
+        content.appendChild(form);
       }
+
+      cBox.appendChild(content);
       return cBox;
     }
 
     function openDetailModal(type, item) {
+      if (!$("detailBackdrop").classList.contains("open")) {
+        syncContainerDrafts($("boardArea"));
+      }
       const latest = (state[type] || []).find((x) => x.id === item.id) || item;
+      activeDetail = { type, id: latest.id };
       document.getElementById("detailTitle").textContent = latest.title || "상세 보기";
       const bodyEl = document.getElementById("detailBody");
       bodyEl.textContent = "";
@@ -1748,14 +2302,14 @@
       }
       if (links.childNodes.length) bodyEl.appendChild(links);
 
-      bodyEl.appendChild(buildCommentsSection(latest.id, () => openDetailModal(type, latest)));
+      bodyEl.appendChild(buildCommentsSection(latest.id, { defaultOpen: true }));
 
       if (canEdit()) {
         const foot = el("div", "card-foot");
         const editBtn = el("button", "btn", "수정하기");
         editBtn.type = "button";
         editBtn.addEventListener("click", () => {
-          document.getElementById("detailBackdrop").classList.remove("open");
+          closeDetailModal();
           openSheet(type, latest);
         });
         foot.appendChild(editBtn);
@@ -2487,11 +3041,9 @@
       if (e.target === e.currentTarget) closeSheet();
     });
 
-    document.getElementById("btnCloseDetail").addEventListener("click", () => {
-      document.getElementById("detailBackdrop").classList.remove("open");
-    });
+    document.getElementById("btnCloseDetail").addEventListener("click", closeDetailModal);
     document.getElementById("detailBackdrop").addEventListener("click", (e) => {
-      if (e.target === e.currentTarget) document.getElementById("detailBackdrop").classList.remove("open");
+      if (e.target === e.currentTarget) closeDetailModal();
     });
 
     // Clear data written by the retired offline client, even before the first network request.
