@@ -573,6 +573,8 @@
       box-shadow: inset 0 0 0 1px var(--fill);
     }
     .fmt-btn:hover { color: var(--text); background: var(--fill); }
+    .sheet .fmt-btn { background: var(--fill); box-shadow: none; }
+    .sheet .fmt-btn:hover { color: var(--text); opacity: 0.85; }
     .comment-textarea {
       min-height: 68px;
       padding: 8px 10px;
@@ -607,13 +609,15 @@
       flex-direction: column;
       gap: 4px;
       word-break: break-word;
+      white-space: normal;
     }
-    .fmt-p { margin: 0; }
+    .fmt-p { margin: 0; white-space: pre-wrap; }
+    .fmt-blank { height: 0.75em; flex-shrink: 0; }
     .fmt-list {
       margin: 2px 0;
       padding-left: 20px;
     }
-    .fmt-list li { margin: 2px 0; }
+    .fmt-list li { margin: 2px 0; white-space: pre-wrap; }
     .fmt-quote {
       margin: 2px 0;
       padding: 4px 10px;
@@ -621,6 +625,7 @@
       color: var(--quiet);
       background: rgba(128, 128, 128, 0.08);
       border-radius: 0 6px 6px 0;
+      white-space: pre-wrap;
     }
     .fmt-code {
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -1153,7 +1158,9 @@
 
       <div class="field-group">
         <label class="field-label" for="fBody">내용 / 요약</label>
-        <textarea id="fBody" class="textarea" placeholder="내용을 입력하세요"></textarea>
+        <div id="fBodyToolbar"></div>
+        <textarea id="fBody" class="textarea" placeholder="내용을 입력하세요 (**굵게**, *기울임*, `코드`, - 목록, > 인용)"></textarea>
+        <div class="comment-hint">Enter: 줄바꿈 · 저장하기 버튼을 눌러야 저장됩니다</div>
       </div>
 
       <div class="field-group">
@@ -1727,7 +1734,7 @@
         appendTimestampMeta(meta, "notices", n);
         card.appendChild(meta);
 
-        if (n.body) card.appendChild(el("p", "card-body", n.body));
+        if (n.body) card.appendChild(renderFormattedText(n.body, "card-body fmt-body"));
 
         const foot = el("div", "card-foot");
         const links = el("div", "links-row");
@@ -1790,30 +1797,113 @@
       }
     }
 
+    function preserveBodyText(raw) {
+      const s = String(raw || "");
+      return s.trim() ? s.replace(/^(?:[ \t]*\r?\n)+|(?:\r?\n[ \t]*)+$/g, "") : "";
+    }
+
+    function appendTextWithBreaks(parent, text) {
+      const parts = String(text || "").split("\n");
+      parts.forEach((part, idx) => {
+        if (idx > 0) parent.appendChild(document.createElement("br"));
+        if (part) parent.appendChild(document.createTextNode(part));
+      });
+    }
+
+    const PREV_OPERAND_RE = /[\p{L}\p{N})\]}%]/u;
+    const NEXT_OPERAND_RE = /^(?:[\p{L}\p{N}(\[{]|[-+]?(?:\d|\.\d)|_\*(?=\S))/u;
+    const KO_END_LOOKAHEAD = "(?=$|[\\s.,;:()\\[\\]~<>=])";
+    const KO_COPULA_FULL_SRC = "(?:이(?:거나|든지|든가|든|라면|라도|라서|라야|라|면서|면서도|며|면|고|나마|나|지만|니까|니|므로|기에|어서|어야|어도|었(?:고|다|으면|던)|기는|기도|에요|네요|죠|야|다)|인(?:데도|데|지라|지)?|일(?:지라도|지|수록|뿐만|뿐|까)?|입(?:니다|니까)|임)";
+    const KO_COPULA_VOWEL_SRC = "(?:거나|든지|든가|든|라면|라도|라서|라야|라|면서|면서도|며|면|고|나마|나|지만|니까|니|므로|여서|여야|여도|였(?:고|다|으면|던)|예요|네요|죠|다)";
+    const KO_PARTICLES_SRC = "(?:은|는|이|가|을|를|의|에서|에게|에|으로|로|와|과|도|만|까지|부터|마다|씩|뿐|밖에|조차|마저|처럼|같이|보다|대로|만큼|짜리|가량|정도|내외|이상|이하|초과|미만|기준|이내|이후|이전|동안|간|째)";
+    const KO_CONS_BOUNDARY_SRC = `(?:$|\\s|[.,;:()\\[\\]~<>=]|(?:${KO_COPULA_FULL_SRC}|${KO_PARTICLES_SRC})${KO_END_LOOKAHEAD})`;
+    const KO_VOWEL_BOUNDARY_SRC = `(?:$|\\s|[.,;:()\\[\\]~<>=]|(?:${KO_COPULA_FULL_SRC}|${KO_COPULA_VOWEL_SRC}|${KO_PARTICLES_SRC})${KO_END_LOOKAHEAD})`;
+    const BARE_NUM_COMPARE_RE = new RegExp(`^\\s*(?:$|[.,;:)\\]]\\s*$|[,;]\\s*[<>~=-]|[~<>=^]|[×x]\\s*10(?:\\^[-+]?\\d+|[⁰¹²³⁴⁵⁶⁷⁸⁹]+)|(?:이상|이하|초과|미만|기준|및|또는|${KO_COPULA_FULL_SRC})${KO_END_LOOKAHEAD})`);
+    const UNIT_NUM_SEG = "(?:mL|ml|dL|dl|uL|μL|µL|L|cc|kg|mcg|mg|ug|μg|µg|ng|pg|fg|g|km|cm|mm|um|μm|µm|nm|m|mEq|Eq|mmol|umol|μmol|µmol|nmol|pmol|mol|mOsm|Osm|mIU|IU|mU|U|kcal|cal|kJ|J|copies|cells|K|M|Gy|cGy|mSv|Sv|mCi|Bq|KiB|MiB|GiB|KB|MB|GB|TB|bit|bits|byte|bytes|B|b|px|pt|회|건|명|개|정|포|병|팩|알|방울|점|원|만원|억원)";
+    const UNIT_DEN_SEG = "(?:(?:\\d+(?:\\.\\d+)?)[ \\t]*)?(?:sec|min|hrs|hr|days|day|wks|wk|mos|mo|yrs|yr|dose|kg|mg|g|m²|m2|cm²|cm2|mm²|mm2|cm|mm|m|dL|dl|mL|ml|uL|μL|µL|ul|L|cc|mmol|mol|mEq|Eq|pt|px|in|s|h|d|w|y|초|분|시간|일|주|개월|월|년|회|건|명|인|체중|투여)";
+    const COMPOUND_UNIT_RE = new RegExp(`^[ \\t]*${UNIT_NUM_SEG}(?:\\/${UNIT_DEN_SEG}){1,3}${KO_VOWEL_BOUNDARY_SRC}`);
+    const SI_MULTI_UNIT_RE = new RegExp(`^[ \\t]*(?:mmHg|cmH2O|mOsm|Osm|kcal|cal|bpm|rpm|fps|ppm|ppb|bps|kbps|Mbps|Gbps|KiB|MiB|GiB|KB|MB|GB|TB|kHz|MHz|GHz|Hz|sec|min|hrs?|ms|us|μs|µs|ns|kg|mcg|mg|ug|μg|µg|ng|pg|fg|km|cm|mm|um|μm|µm|nm|mL|ml|dL|dl|uL|μL|µL|cc|m²|m2|cm²|cm2|mm²|mm2|kPa|hPa|Pa|bar|atm|mmol|umol|μmol|µmol|nmol|pmol|mol|mEq|Eq|mIU|IU|mU|HU|SUV|Gy|cGy|mSv|Sv|kDa|Da|dB|mA|mV|kV|kW|MW|px|pt|rem|vh|vw)${KO_VOWEL_BOUNDARY_SRC}`);
+    const SI_SINGLE_UNIT_RE = new RegExp(`^[ \\t]*[gLmVAWΩ]${KO_CONS_BOUNDARY_SRC}`);
+    const KO_CONS_UNIT_RE = new RegExp(`^[ \\t]*(?:개월|시간|만원|억원|[점분일건명원])${KO_CONS_BOUNDARY_SRC}`);
+    const KO_VOWEL_UNIT_RE = new RegExp(`^[ \\t]*[세배도초주회개]${KO_VOWEL_BOUNDARY_SRC}`);
+    const KO_YEAR_UNIT_RE = new RegExp(`^[ \\t]*년${KO_CONS_BOUNDARY_SRC}`);
+
+    function isNumericComparisonLine(l) {
+      const m = /^\s*>[ \t]+([-+])?(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?|\.\d+)([eE][-+]?\d+)?(.*)$/.exec(l);
+      if (!m) return false;
+      const [, sign, num, exp, rest] = m;
+      // Dates, versions, times, numbered items (2026-12-25, 2026.12.25, 2026/12/25, 14:00, 1. 항목, 1) 항목)
+      if (/^(?:[.\-\/:]\d|\.[ \t]|\)[ \t가-힣A-Za-z])/.test(rest)) return false;
+      if (exp && !/^[A-Za-z0-9가-힣]/.test(rest)) return true;
+      // Bare number, math/comparison expression, scientific multiplier, Korean threshold word, or copula
+      if (BARE_NUM_COMPARE_RE.test(rest)) return true;
+      // Sub-1 decimal (e.g. > 0.05 유의수준) or explicitly signed number (e.g. > -5 기준)
+      if ((sign || /^0?\.\d+$/.test(num)) && /^\s*(?:$|[%‰℃℉°\s.,;:()\[\]~<>=])/.test(rest)) return true;
+      // Symbol units (%, ‰, ℃, ℉, °, °C, °F)
+      if (/^[ \t]*(?:[%‰℃℉]|°[CF]?)(?:$|[\s.,;:()\[\]~<>=]|(?=[가-힣]))/.test(rest)) return true;
+      // Chained clinical / SI / Korean compound units (e.g. mL/min/1.73m², mg/kg/day, mcg/kg/min, mL/24hr, 회/일 — excludes 'AI/ML', '1차/2차')
+      if (COMPOUND_UNIT_RE.test(rest)) return true;
+      // Multi-char clinical / SI / computing units
+      if (SI_MULTI_UNIT_RE.test(rest)) return true;
+      // Single-letter SI units (strict particle/boundary so '1 A급' stays a blockquote, while '5g인 경우' is numeric)
+      if (SI_SINGLE_UNIT_RE.test(rest)) return true;
+      // Korean clinical / measurement / duration / quantity units (consonant vs vowel copula rules preserve '1분면', '1분기', '3회차', '1일차', '1주차')
+      if (KO_CONS_UNIT_RE.test(rest) || KO_VOWEL_UNIT_RE.test(rest)) return true;
+      // Duration '년' only when NOT a 4-digit calendar year (so '2026년 계획' stays a blockquote, while '5년 생존' is numeric)
+      if (!/^\d{4}$/.test(num) && KO_YEAR_UNIT_RE.test(rest)) return true;
+      return false;
+    }
+
     function appendInlineFormatted(parent, line) {
-      const tokenRe = /```((?:(?!```)[^\n])+)```|`([^`\n]+)`|\*\*([^*\n]+(?:\*[^*\n]+)*)\*\*|~~([^~\n]+)~~|\*([^*\n]+)\*|\[([^\]\n]+)\]\((https:\/\/[^\s)]+)\)|(https:\/\/[^\s<>()]+)/g;
-      let last = 0, match;
+      const tokenRe = /```((?:(?!```)[^\n])+)```|`([^`\n]+)`|\*\*(?=\S)((?:[^*]|\*(?!\*))+?\S|\S)\*\*|~~(?=\S)((?:[^~]|~(?!~))+?\S|\S)~~|_\*(?=\S)((?:[^*\n]|\*(?!_))+?\S|\S)\*_|\*(?=\S)([^*\n]*?\S|\S)\*(?!\*)|\[([^\]\n]+)\]\((https:\/\/[^\s)]+)\)|(https:\/\/[^\s<>()]+)/g;
+      let last = 0, prevFormattedEnd = -1, match;
       while ((match = tokenRe.exec(line)) !== null) {
-        if (match.index > last) parent.appendChild(document.createTextNode(line.slice(last, match.index)));
+        if (match[6] !== undefined) {
+          const prevCh = match.index > 0 ? line[match.index - 1] : "";
+          const restAfter = line.slice(tokenRe.lastIndex);
+          const prevIsOperand = match.index === prevFormattedEnd || PREV_OPERAND_RE.test(prevCh);
+          const nextIsOperand = NEXT_OPERAND_RE.test(restAfter);
+          const stealsExplicitItalic =
+            tokenRe.lastIndex >= 2 &&
+            line[tokenRe.lastIndex - 2] === "_" &&
+            /^(?=\S)(?:(?:[^*\n]|\*(?!_))+?\S|\S)\*_/.test(restAfter);
+          if ((prevIsOperand && nextIsOperand) || stealsExplicitItalic) {
+            appendTextWithBreaks(parent, line.slice(last, match.index + 1));
+            last = match.index + 1;
+            tokenRe.lastIndex = last;
+            continue;
+          }
+        }
+        if (match.index > last) appendTextWithBreaks(parent, line.slice(last, match.index));
         if (match[1] !== undefined || match[2] !== undefined) {
           parent.appendChild(el("code", "fmt-code", match[1] !== undefined ? match[1] : match[2]));
+          prevFormattedEnd = tokenRe.lastIndex;
         } else if (match[3] !== undefined) {
-          parent.appendChild(el("strong", "", match[3]));
+          const strong = el("strong");
+          appendTextWithBreaks(strong, match[3]);
+          parent.appendChild(strong);
+          prevFormattedEnd = tokenRe.lastIndex;
         } else if (match[4] !== undefined) {
-          parent.appendChild(el("s", "", match[4]));
-        } else if (match[5] !== undefined) {
-          parent.appendChild(el("em", "", match[5]));
-        } else if (match[6] !== undefined && match[7] !== undefined) {
-          const u = safeUrl(match[7]);
+          const strike = el("s");
+          appendTextWithBreaks(strike, match[4]);
+          parent.appendChild(strike);
+          prevFormattedEnd = tokenRe.lastIndex;
+        } else if (match[5] !== undefined || match[6] !== undefined) {
+          const em = el("em");
+          appendTextWithBreaks(em, match[5] !== undefined ? match[5] : match[6]);
+          parent.appendChild(em);
+          prevFormattedEnd = tokenRe.lastIndex;
+        } else if (match[7] !== undefined && match[8] !== undefined) {
+          const u = safeUrl(match[8]);
           if (u) {
-            const a = el("a", "fmt-link", match[6]);
+            const a = el("a", "fmt-link", match[7]);
             a.href = u.href; a.target = "_blank"; a.rel = "noopener noreferrer";
             parent.appendChild(a);
           } else {
-            parent.appendChild(document.createTextNode(match[0]));
+            appendTextWithBreaks(parent, match[0]);
           }
-        } else if (match[8] !== undefined) {
-          let rawUrl = match[8], trail = "";
+        } else if (match[9] !== undefined) {
+          let rawUrl = match[9], trail = "";
           while (/[.,;:!?]$/.test(rawUrl)) { trail = rawUrl.slice(-1) + trail; rawUrl = rawUrl.slice(0, -1); }
           const u = safeUrl(rawUrl);
           if (u) {
@@ -1822,20 +1912,27 @@
             parent.appendChild(a);
             if (trail) parent.appendChild(document.createTextNode(trail));
           } else {
-            parent.appendChild(document.createTextNode(match[0]));
+            appendTextWithBreaks(parent, match[0]);
           }
         }
         last = tokenRe.lastIndex;
       }
-      if (last < line.length) parent.appendChild(document.createTextNode(line.slice(last)));
+      if (last < line.length) appendTextWithBreaks(parent, line.slice(last));
     }
 
-    function renderFormattedText(raw) {
-      const box = el("div", "comment-body fmt-body");
+    function renderFormattedText(raw, className = "comment-body fmt-body") {
+      const box = el("div", className);
       const lines = String(raw || "").replace(/\r\n?/g, "\n").split("\n");
       const singleFenceRe = /^\s*```((?:(?!```).)+)```\s*$/;
       const multiFenceStartRe = /^\s*```[A-Za-z0-9_+#.-]*\s*$/;
       const multiFenceEndRe = /^\s*```\s*$/;
+      const ulRe = /^\s*[-*][ \t](.*)/;
+      const olRe = /^\s*(\d+)\.[ \t](.*)/;
+      const quoteStartRe = /^\s*(?:>|▎)[ \t](.*)/;
+      const quoteContRe = /^\s*(?:>|▎)(?:[ \t](.*)|\s*)$/;
+      const isExplicitQuote = (l) => /^\s*▎/.test(l);
+      const isQuoteStart = (l) => quoteStartRe.test(l) && (isExplicitQuote(l) || !isNumericComparisonLine(l));
+      const isQuoteCont = (l) => quoteContRe.test(l) && (isExplicitQuote(l) || !isNumericComparisonLine(l));
       const isMultiFenceStart = (idx) =>
         multiFenceStartRe.test(lines[idx]) &&
         idx + 1 < lines.length &&
@@ -1843,7 +1940,18 @@
       let i = 0;
       while (i < lines.length) {
         const line = lines[i];
-        if (!line.trim()) { i++; continue; }
+        if (!line.trim()) {
+          let blanks = 0;
+          while (i < lines.length && !lines[i].trim()) { blanks++; i++; }
+          if (box.childNodes.length && i < lines.length) {
+            for (let b = 0; b < blanks; b++) {
+              const spacer = el("div", "fmt-blank");
+              spacer.setAttribute("aria-hidden", "true");
+              box.appendChild(spacer);
+            }
+          }
+          continue;
+        }
         const singleFence = singleFenceRe.exec(line);
         if (singleFence) {
           const pre = el("pre", "fmt-pre");
@@ -1865,21 +1973,22 @@
           box.appendChild(pre);
           continue;
         }
-        if (/^\s*[-*]\s+/.test(line)) {
+        if (ulRe.test(line)) {
           const ul = el("ul", "fmt-list");
-          while (i < lines.length && /^\s*[-*]\s+/.test(lines[i])) {
+          while (i < lines.length && ulRe.test(lines[i])) {
+            const m = ulRe.exec(lines[i]);
             const li = el("li");
-            appendInlineFormatted(li, lines[i].replace(/^\s*[-*]\s+/, ""));
+            appendInlineFormatted(li, m[1]);
             ul.appendChild(li);
             i++;
           }
           box.appendChild(ul);
           continue;
         }
-        if (/^\s*\d+\.\s+/.test(line)) {
+        if (olRe.test(line)) {
           const ol = el("ol", "fmt-list");
-          while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
-            const m = /^\s*(\d+)\.\s+(.*)/.exec(lines[i]);
+          while (i < lines.length && olRe.test(lines[i])) {
+            const m = olRe.exec(lines[i]);
             const li = el("li");
             const num = Number(m[1]);
             if (Number.isSafeInteger(num) && num >= 0 && num <= 999999) li.value = num;
@@ -1890,32 +1999,33 @@
           box.appendChild(ol);
           continue;
         }
-        if (/^\s*>\s?/.test(line)) {
+        if (isQuoteStart(line)) {
           const bq = el("blockquote", "fmt-quote");
-          let first = true;
-          while (i < lines.length && /^\s*>\s?/.test(lines[i])) {
-            if (!first) bq.appendChild(document.createElement("br"));
-            appendInlineFormatted(bq, lines[i].replace(/^\s*>\s?/, ""));
-            first = false;
+          const qLines = [];
+          while (i < lines.length && isQuoteCont(lines[i])) {
+            const m = quoteContRe.exec(lines[i]);
+            qLines.push(m[1] ?? "");
             i++;
           }
+          appendInlineFormatted(bq, qLines.join("\n"));
           box.appendChild(bq);
           continue;
         }
         const p = el("p", "fmt-p");
-        let first = true;
+        const pLines = [];
         while (
           i < lines.length &&
           lines[i].trim() &&
           !singleFenceRe.test(lines[i]) &&
           !isMultiFenceStart(i) &&
-          !/^\s*(?:[-*]\s+|\d+\.\s+|>\s?)/.test(lines[i])
+          !ulRe.test(lines[i]) &&
+          !olRe.test(lines[i]) &&
+          !isQuoteStart(lines[i])
         ) {
-          if (!first) p.appendChild(document.createElement("br"));
-          appendInlineFormatted(p, lines[i]);
-          first = false;
+          pLines.push(lines[i]);
           i++;
         }
+        appendInlineFormatted(p, pLines.join("\n"));
         box.appendChild(p);
       }
       return box;
@@ -1925,20 +2035,71 @@
       const start = ta.selectionStart ?? ta.value.length;
       const end = ta.selectionEnd ?? ta.value.length;
       const selected = ta.value.slice(start, end);
+      const wrapInline = (core, globalStart, globalEnd) => {
+        if (spec.italic) {
+          const prevCh = globalStart > 0 ? ta.value[globalStart - 1] : "";
+          const restAfter = ta.value.slice(globalEnd);
+          if (
+            core.includes("*") ||
+            prevCh === "*" ||
+            prevCh === "_" ||
+            restAfter.startsWith("*") ||
+            restAfter.startsWith("_") ||
+            (PREV_OPERAND_RE.test(prevCh) && NEXT_OPERAND_RE.test(restAfter))
+          ) {
+            return { prefix: "_*", suffix: "*_", text: "_*" + core + "*_" };
+          }
+        }
+        return { prefix: spec.prefix, suffix: spec.suffix, text: spec.prefix + core + spec.suffix };
+      };
       let nextVal, selStart, selEnd;
       if (spec.linePrefix) {
-        const lineStart = ta.value.lastIndexOf("\n", start - 1) + 1;
-        const block = ta.value.slice(lineStart, end);
-        const target = block || spec.placeholder;
-        const formatted = target.split("\n").map((l) => spec.linePrefix + l).join("\n");
-        nextVal = ta.value.slice(0, lineStart) + formatted + ta.value.slice(end);
-        selStart = lineStart + spec.linePrefix.length;
+        const effEnd = end > start && ta.value[end - 1] === "\n" ? end - 1 : end;
+        const lineStart = start === 0 ? 0 : ta.value.lastIndexOf("\n", start - 1) + 1;
+        const nextNl = ta.value.indexOf("\n", effEnd);
+        const lineEnd = nextNl < 0 ? ta.value.length : nextNl;
+        const block = ta.value.slice(lineStart, lineEnd);
+        const prefixFor = (l) => (spec.quote && isNumericComparisonLine("> " + l) ? "▎ " : spec.linePrefix);
+        let firstPrefixLen = spec.linePrefix.length;
+        let formatted;
+        if (block.trim()) {
+          const blockLines = block.split("\n");
+          formatted = blockLines.map((l, idx) => {
+            if (l.trim() || blockLines.length === 1) {
+              const pfx = prefixFor(l);
+              if (idx === 0) firstPrefixLen = pfx.length;
+              return pfx + l;
+            }
+            return l;
+          }).join("\n");
+        } else {
+          formatted = spec.linePrefix + spec.placeholder;
+        }
+        nextVal = ta.value.slice(0, lineStart) + formatted + ta.value.slice(lineEnd);
+        selStart = lineStart + firstPrefixLen;
         selEnd = lineStart + formatted.length;
+      } else if (selected.trim()) {
+        let offset = start;
+        const formatted = selected
+          .split("\n")
+          .map((l) => {
+            const lineOffset = offset;
+            offset += l.length + 1;
+            return l.replace(/^(\s*)(.*?)(\s*)$/, (_, lead, core, trail) => {
+              if (!core) return l;
+              const coreStart = lineOffset + lead.length;
+              return lead + wrapInline(core, coreStart, coreStart + core.length).text + trail;
+            });
+          })
+          .join("\n");
+        nextVal = ta.value.slice(0, start) + formatted + ta.value.slice(end);
+        selStart = start;
+        selEnd = start + formatted.length;
       } else {
-        const inner = selected || spec.placeholder;
-        const wrapped = spec.prefix + inner + spec.suffix;
-        nextVal = ta.value.slice(0, start) + wrapped + ta.value.slice(end);
-        selStart = start + spec.prefix.length;
+        const inner = spec.placeholder;
+        const wrapped = wrapInline(inner, start, end);
+        nextVal = ta.value.slice(0, start) + wrapped.text + ta.value.slice(end);
+        selStart = start + wrapped.prefix.length;
         selEnd = selStart + inner.length;
       }
       ta.value = nextVal;
@@ -1951,11 +2112,11 @@
       const bar = el("div", "fmt-toolbar");
       const specs = [
         { label: "굵게", prefix: "**", suffix: "**", placeholder: "굵은 글씨" },
-        { label: "기울임", prefix: "*", suffix: "*", placeholder: "기울임" },
+        { label: "기울임", prefix: "*", suffix: "*", italic: true, placeholder: "기울임" },
         { label: "취소선", prefix: "~~", suffix: "~~", placeholder: "취소선" },
         { label: "코드", prefix: "`", suffix: "`", placeholder: "코드" },
         { label: "목록", linePrefix: "- ", placeholder: "항목" },
-        { label: "인용", linePrefix: "> ", placeholder: "인용문" }
+        { label: "인용", linePrefix: "> ", quote: true, placeholder: "인용문" }
       ];
       specs.forEach((spec) => {
         const btn = el("button", "fmt-btn", spec.label);
@@ -2157,7 +2318,7 @@
           saveBtn.type = "button";
           saveBtn.addEventListener("click", async () => {
             const submittedRaw = editTa.value;
-            const txt = submittedRaw.trim();
+            const txt = preserveBodyText(submittedRaw);
             if (!txt) return showToast("댓글 내용을 입력해 주세요.");
             if (busy) return showToast("먼저 요청한 작업을 처리하고 있습니다.");
             if (commentEditDrafts.get(c.id)?.draft !== submittedRaw) saveEditDraft(c, submittedRaw);
@@ -2217,7 +2378,7 @@
         cBtn.type = "button";
         const submitComment = async () => {
           const submittedRaw = cInp.value;
-          const txt = submittedRaw.trim();
+          const txt = preserveBodyText(submittedRaw);
           if (!txt) return;
           if (busy) return showToast("먼저 요청한 작업을 처리하고 있습니다.");
           if (getNewDraftValue(targetId) !== submittedRaw) syncNewDraft(targetId, submittedRaw, cInp);
@@ -2284,9 +2445,7 @@
 
       const fullText = latest.body || latest.summary || "";
       if (fullText) {
-        const pEl = el("p", "card-body", fullText);
-        pEl.style.whiteSpace = "pre-wrap";
-        bodyEl.appendChild(pEl);
+        bodyEl.appendChild(renderFormattedText(fullText, "card-body fmt-body"));
       }
 
       const extraNote = latest.artifact || latest.note || "";
@@ -2380,7 +2539,7 @@
         appendTimestampMeta(meta, "projects", p);
         card.appendChild(meta);
 
-        if (p.summary) card.appendChild(el("p", "card-body", p.summary));
+        if (p.summary) card.appendChild(renderFormattedText(p.summary, "card-body fmt-body"));
         if (p.artifact) card.appendChild(el("div", "note-box", p.artifact));
 
         const foot = el("div", "card-foot");
@@ -2492,7 +2651,7 @@
         appendTimestampMeta(meta, "proposals", p);
         card.appendChild(meta);
 
-        if (p.body) card.appendChild(el("p", "card-body", p.body));
+        if (p.body) card.appendChild(renderFormattedText(p.body, "card-body fmt-body"));
 
         const foot = el("div", "card-foot");
         const links = el("div", "links-row");
@@ -2845,7 +3004,7 @@
         return;
       }
       const author = document.getElementById("fAuthor").value.trim() || "위원";
-      const body = document.getElementById("fBody").value.trim();
+      const body = preserveBodyText(document.getElementById("fBody").value);
       const link = document.getElementById("fLink").value.trim();
       const isMove = Boolean(editing && editing.type !== type);
       const isUpdate = Boolean(editing && !isMove);
@@ -2992,6 +3151,7 @@
     document.getElementById("btnCloseSheet").addEventListener("click", closeSheet);
     document.getElementById("btnCancelSheet").addEventListener("click", closeSheet);
     document.getElementById("btnSaveSheet").addEventListener("click", saveSheet);
+    $("fBodyToolbar").appendChild(buildFormatToolbar($("fBody")));
 
     $("removeAttachment").addEventListener("click", () => {
       ++uploadId;
