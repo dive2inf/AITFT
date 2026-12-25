@@ -1290,6 +1290,29 @@
       else if (legacyUpdated) meta.appendChild(el("span", "time-legacy", `갱신 ${legacyUpdated}`));
     }
 
+    function parseSortTime(raw) {
+      const formatted = formatDateTime(raw);
+      if (!formatted) return 0;
+      const m = /^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}):(\d{2}))?$/.exec(formatted);
+      if (m) {
+        return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4] || 0), Number(m[5] || 0));
+      }
+      const t = Date.parse(formatted);
+      return Number.isFinite(t) ? t : 0;
+    }
+
+    function sortNewestFirst(type, items) {
+      return items
+        .map((item, idx) => ({
+          item,
+          idx,
+          pinned: type === "notices" && Number(item.pinned) === 1 ? 1 : 0,
+          ts: parseSortTime(item.created_at || (type === "projects" ? item.updated : item.date))
+        }))
+        .sort((a, b) => (b.pinned - a.pinned) || (b.ts - a.ts) || (b.idx - a.idx))
+        .map((entry) => entry.item);
+    }
+
     function parseTags(raw) {
       const out = [];
       String(raw || "").split(",").forEach((part) => {
@@ -1497,7 +1520,7 @@
     }
 
     function renderNotices(container) {
-      const list = state.notices.filter((n) => matchesSearch([n.title, n.author, n.category, n.body]));
+      const list = sortNewestFirst("notices", state.notices.filter((n) => matchesSearch([n.title, n.author, n.category, n.body])));
       if (!list.length) {
         container.appendChild(el("div", "empty", "표시할 공지사항이 없습니다."));
         return;
@@ -1531,7 +1554,7 @@
 
     async function updateProjectStatus(p, nextStatus) {
       if (!canEdit() || p.status === nextStatus) return;
-      if (!await changeData({action:"update", type:"projects", id:p.id, payload:{status:nextStatus, updated:todayStr()}})) return;
+      if (!await changeData({action:"update", type:"projects", id:p.id, payload:{status:nextStatus}})) return;
       showToast(`상태를 '${nextStatus}'(으)로 변경했습니다`);
     }
 
@@ -1693,10 +1716,10 @@
     }
 
     function renderProjects(container) {
-      const list = state.projects.filter((p) => {
+      const list = sortNewestFirst("projects", state.projects.filter((p) => {
         if (projectFilter !== "전체" && p.status !== projectFilter) return false;
         return matchesSearch([p.title, p.owner, p.collaborators, p.summary, p.artifact]);
-      });
+      }));
       if (!list.length) {
         container.appendChild(el("div", "empty", "조건에 맞는 개발현황이 없습니다."));
         return;
@@ -1765,10 +1788,10 @@
     }
 
     function renderResources(container) {
-      const list = state.resources.filter((r) => {
+      const list = sortNewestFirst("resources", state.resources.filter((r) => {
         if (resourceFilter !== "전체" && !parseTags(r.tag).includes(resourceFilter)) return false;
         return matchesSearch([r.title, r.author, r.tag, r.summary, r.note]);
-      });
+      }));
       if (!list.length) {
         container.appendChild(el("div", "empty", "조건에 맞는 공유 정보가 없습니다."));
         return;
@@ -1835,10 +1858,10 @@
     }
 
     function renderProposals(container) {
-      const list = state.proposals.filter((p) => {
+      const list = sortNewestFirst("proposals", state.proposals.filter((p) => {
         if (proposalFilter !== "전체" && (p.status || "제안") !== proposalFilter) return false;
         return matchesSearch([p.title, p.author, p.status, p.body]);
-      });
+      }));
       if (!list.length) {
         container.appendChild(el("div", "empty", "등록된 제안이 없습니다. 상단 '+ 글쓰기'로 첫 제안을 남겨 보세요."));
         return;
