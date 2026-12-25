@@ -899,6 +899,33 @@
       flex-shrink: 0;
       min-height: 38px;
     }
+    .card-title-wrap, .gantt-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+    .card-title-wrap { flex-wrap: wrap; }
+    .comment-count {
+      appearance: none;
+      border: 0;
+      display: inline-flex;
+      align-items: center;
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--fill);
+      color: var(--quiet);
+      white-space: nowrap;
+      flex-shrink: 0;
+      cursor: pointer;
+    }
+    .comment-count.has-comments {
+      background: var(--blue-bg);
+      color: var(--blue);
+    }
   </style>
 </head>
 <body>
@@ -1313,6 +1340,24 @@
         .map((entry) => entry.item);
     }
 
+    function commentCount(targetId) {
+      let count = 0;
+      for (const c of state.comments) {
+        if (c.target_id === targetId) count++;
+      }
+      return count;
+    }
+
+    function makeCommentCountBadge(type, item) {
+      const count = commentCount(item.id);
+      const badge = el("button", count > 0 ? "comment-count has-comments" : "comment-count", `댓글 ${count}`);
+      badge.type = "button";
+      badge.setAttribute("aria-label", `댓글 ${count}개 보기`);
+      badge.title = "눌러서 상세 내용 · 댓글 보기";
+      badge.addEventListener("click", () => openDetailModal(type, item));
+      return badge;
+    }
+
     function parseTags(raw) {
       const out = [];
       String(raw || "").split(",").forEach((part) => {
@@ -1529,7 +1574,12 @@
       list.forEach((n) => {
         const card = el("article", "card");
         const head = el("div", "card-head");
-        head.appendChild(el("h3", "card-title", n.title));
+        const titleWrap = el("div", "card-title-wrap");
+        const titleEl = el("h3", "card-title clickable", n.title);
+        titleEl.title = "눌러서 전체 내용 · 댓글 보기";
+        titleEl.addEventListener("click", () => openDetailModal("notices", n));
+        titleWrap.append(titleEl, makeCommentCountBadge("notices", n));
+        head.appendChild(titleWrap);
         const badge = el("span", n.pinned ? "tag st-pin" : "tag", n.pinned ? `고정 · ${n.category}` : n.category);
         head.appendChild(badge);
         card.appendChild(head);
@@ -1736,9 +1786,11 @@
       list.forEach((p) => {
         const row = el("div", "gantt-row");
         const info = el("div", "gantt-info");
+        const gTitleWrap = el("div", "gantt-title-wrap");
         const gTitle = el("div", "gantt-title clickable", p.title);
         gTitle.addEventListener("click", () => openDetailModal("projects", p));
-        info.appendChild(gTitle);
+        gTitleWrap.append(gTitle, makeCommentCountBadge("projects", p));
+        info.appendChild(gTitleWrap);
         const ts = itemTimestamps("projects", p);
         const subParts = [
           p.owner || "미정",
@@ -1758,10 +1810,12 @@
       list.forEach((p) => {
         const card = el("article", "card");
         const head = el("div", "card-head");
+        const titleWrap = el("div", "card-title-wrap");
         const titleEl = el("h3", "card-title clickable", p.title);
         titleEl.title = "눌러서 전체 내용 · 댓글 보기";
         titleEl.addEventListener("click", () => openDetailModal("projects", p));
-        head.appendChild(titleEl);
+        titleWrap.append(titleEl, makeCommentCountBadge("projects", p));
+        head.appendChild(titleWrap);
         card.appendChild(head);
 
         card.appendChild(buildGanttTrack(p, true));
@@ -1814,7 +1868,7 @@
         const titleEl = el("h3", "board-title clickable", r.title);
         titleEl.title = "눌러서 전체 내용 · 댓글 보기";
         titleEl.addEventListener("click", () => openDetailModal("resources", r));
-        titleRow.appendChild(titleEl);
+        titleRow.append(titleEl, makeCommentCountBadge("resources", r));
         main.appendChild(titleRow);
 
         const tags = parseTags(r.tag);
@@ -1870,7 +1924,12 @@
       list.forEach((p) => {
         const card = el("article", "card");
         const head = el("div", "card-head");
-        head.appendChild(el("h3", "card-title", p.title));
+        const titleWrap = el("div", "card-title-wrap");
+        const titleEl = el("h3", "card-title clickable", p.title);
+        titleEl.title = "눌러서 전체 내용 · 댓글 보기";
+        titleEl.addEventListener("click", () => openDetailModal("proposals", p));
+        titleWrap.append(titleEl, makeCommentCountBadge("proposals", p));
+        head.appendChild(titleWrap);
         head.appendChild(el("span", `tag ${proposalStatusClass(p.status)}`, p.status || "제안"));
         card.appendChild(head);
 
